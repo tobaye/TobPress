@@ -557,7 +557,7 @@ function tobpress_site_stats() {
 
 /**
  * Archives page data (year => month => title/url/date rows), built
- * in batches of 200 posts so a cache miss never loads every post
+ * in batches of 100 posts so a cache miss never loads every post
  * object at once, and single-flighted so concurrent visitors after
  * a flush share one rebuild. Covers all published posts (no silent
  * cap), so headline total and per-year counts agree with the list.
