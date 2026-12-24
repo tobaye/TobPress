@@ -2,10 +2,10 @@
 
 一套为个人博客而写的现代 WordPress 主题：混合（Hybrid）架构、设计令牌驱动、零 jQuery、深色模式、长文阅读体验优先。默认配色为清新蓝白（主色 `#1f6fd0`，对白字对比度 4.95:1，达 WCAG AA）。
 
-- 版本：1.2.2
+- 版本：1.2.3
 - 要求：WordPress 6.6+、PHP 8.0+（开发与实测环境为 WP 7.1 / PHP 8.3）
 - 许可证：GPL-2.0-or-later（见 `LICENSE`）
-- 更新：`Update URI: https://github.com/tobaye/TobPress`，自托管发布，不会被 WordPress.org 同名主题覆盖更新；主题内置 GitHub Release 更新检查（`inc/updater.php`，12 小时缓存），后台「外观 → 主题」会提示新版并可一键更新。
+- 更新：`Update URI: https://github.com/tobaye/TobPress`，自托管发布，不会被 WordPress.org 同名主题覆盖更新；主题内置 GitHub Release 更新检查（`inc/updater.php`，成功缓存 12 小时、失败缓存 1 小时；只认 `tobpress*.zip` 资产，无资产时回退源码 zipball 并在升级时把目录改名为主题 slug），后台「外观 → 主题」会提示新版并可一键更新。
 
 ## 架构分工
 
@@ -21,7 +21,7 @@
 
 ## 功能清单
 
-### 已实现（v1.0.0)
+### 已实现（截至 v1.2.3）
 
 - [x] theme.json v3 令牌体系 + 编辑器样式 / Style Book 兼容
 - [x] 深色模式三态 + 无闪烁初始化（`localStorage` 键 `tobpress-theme`)
@@ -49,17 +49,25 @@
 
 - 可视化/区块化布局编辑（走 WP 官方区块路线，不自研拖拽器）
 - 海报生成
-- Banner 式导航头、移动端自定义底栏、瀑布流列表
+- Banner 式导航头、瀑布流列表
 - 评论置顶、审核策略细化开关
 - 前台搜索 REST 实时结果（现已有 Ctrl/⌘+K 唤起的站内搜索面板）
-- 文章过时提醒、样式预设多套（夜间/纸感)、访客字体偏好
+- 样式预设多套（夜间/纸感)、访客字体偏好
 - 首页独立 SEO 字段
 
 明确不做：Pjax/SPA 无刷新、自研评论系统（保留 WP 原生）、页眉页脚拖拽构建器、论坛、第三方登录、应用市场、主题内置发信。
 
 ## 隐藏内容的保密边界
 
-登录可见 / 回复可见 / 密码可见三类短代码的内文与密码存在文章正文里。主题已在 REST API 响应、摘要、RSS 与 SEO 描述中剥除隐藏块，密码解锁带 nonce 与失败限流，回复可见靠服务端签发的 HMAC Cookie（不再信评论邮箱 Cookie）。但这仍是「防君子」级别：能读到数据库、备份文件或文章修订记录的人能看到原文与密码。真正的秘密不要放进隐藏短代码。
+登录可见 / 回复可见 / 密码可见三类短代码的内文与密码存在文章正文里。主题接管了摘要生成（剥除发生在截字之前，卡片、首页轮播、REST `excerpt.rendered`、RSS、oEmbed 共用同一条路径），REST 响应覆盖所有公开文章类型，SEO 描述同样剥除；密码解锁带 nonce 与失败限流，回复可见靠服务端签发的带过期 HMAC Cookie（不再信评论邮箱 Cookie）。但这仍是「防君子」级别：能读到数据库、备份文件或文章修订记录的人能看到原文与密码。真正的秘密不要放进隐藏短代码。
+
+## 反向代理与真实访客 IP
+
+点赞、浏览量去重、密码解锁限流共用 `tobpress_client_ip()`。转发头（`CF-Connecting-IP` / `X-Forwarded-For`）只在直连对端证明有代理在前时才信任：对端为回环/私网（本机反代、Cloudflare Tunnel 连接器）时信任两者；对端为 Cloudflare 边缘网段（橙云代理，网段表在 `inc/stats.php`，源自 cloudflare.com/ips）时只信任 `CF-Connecting-IP`；其他代理可通过 `tobpress_trust_forwarded_headers` 过滤器显式 opt-in。直连源站时转发头一律忽略，防伪造刷限流。
+
+## 导航层级
+
+主导航（桌面与移动抽屉）支持两级菜单；三级及更深的菜单项不会显示，请把深层条目提到二级或改用页面内目录。
 
 ## 性能预算
 
@@ -112,7 +120,7 @@ tobpress/
 1. 改 `style.css` 头 `Version:` 与 `functions.php` 的 `TOBPRESS_VERSION`（两者必须一致）。
 2. `CHANGELOG.md` 补人话条目。
 3. 过发布前检查单：副本环境实测首页/文章/分类/中文编码别名文章/搜索/404/评论；深色三态各截一图；键盘走完菜单与搜索；每个可选功能关闭后各验一次无报错。
-4. 打 git tag（如 `v1.0.0`)，打包 zip（只含主题目录本身），GitHub Release 附升级说明与上一版 zip 作为回滚点。
+4. 打 git tag（如 `v1.0.0`)，打包 zip（只含主题目录本身；`.gitattributes` 已把 `tests/`、`.github/` 等开发文件 export-ignore，`git archive` 打包自动排除），GitHub Release 附升级说明与上一版 zip 作为回滚点。
 
 ## 致谢与边界
 

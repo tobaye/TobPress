@@ -19,6 +19,58 @@ if ( ! defined( 'ABSPATH' ) ) {
 }
 
 /**
+ * Parse a GitHub release payload into update info (pure, testable).
+ *
+ * The package is the release zip asset whose name matches the theme
+ * (tobpress.zip or tobpress-<version>.zip); unrelated zip assets are
+ * ignored rather than installed blindly. Only when no such asset
+ * exists do we fall back to the source zipball, whose top folder is
+ * tobaye-TobPress-<sha> — tobpress_update_source_selection() renames
+ * it to the theme slug during upgrade so it does not install as a
+ * second theme directory.
+ *
+ * @param mixed $data Decoded GitHub API payload.
+ * @return array{version:string,package:string,url:string}|null
+ */
+function tobpress_parse_release( $data ) {
+	if ( ! is_array( $data ) || empty( $data['tag_name'] ) ) {
+		return null;
+	}
+	$package = '';
+	if ( ! empty( $data['assets'] ) && is_array( $data['assets'] ) ) {
+		$fallback_asset = '';
+		foreach ( $data['assets'] as $asset ) {
+			$name = isset( $asset['name'] ) ? (string) $asset['name'] : '';
+			$url  = isset( $asset['browser_download_url'] ) ? (string) $asset['browser_download_url'] : '';
+			if ( '' === $url || ! preg_match( '/^tobpress(-[0-9][0-9A-Za-z.\-]*)?\.zip$/', $name ) ) {
+				continue;
+			}
+			if ( 'tobpress.zip' === $name ) {
+				$package = $url;
+				break;
+			}
+			if ( '' === $fallback_asset ) {
+				$fallback_asset = $url;
+			}
+		}
+		if ( '' === $package ) {
+			$package = $fallback_asset;
+		}
+	}
+	if ( '' === $package && ! empty( $data['zipball_url'] ) ) {
+		$package = (string) $data['zipball_url'];
+	}
+	if ( '' === $package ) {
+		return null;
+	}
+	return array(
+		'version' => ltrim( (string) $data['tag_name'], 'vV' ),
+		'package' => $package,
+		'url'     => isset( $data['html_url'] ) ? (string) $data['html_url'] : 'https://github.com/tobaye/TobPress/releases',
+	);
+}
+
+/**
  * Latest GitHub release info, or null when unavailable.
  *
  * @return array{version:string,package:string,url:string}|null
@@ -26,7 +78,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 function tobpress_latest_release() {
 	$cached = get_transient( 'tobpress_latest_release' );
 	if ( false !== $cached ) {
-		return is_array( $cached ) ? $cached : null;
+		return is_array( $cached ) && ! empty( $cached ) ? $cached : null;
 	}
 	$info = null;
 	$resp = wp_remote_get(
@@ -37,32 +89,65 @@ function tobpress_latest_release() {
 		)
 	);
 	if ( ! is_wp_error( $resp ) && 200 === (int) wp_remote_retrieve_response_code( $resp ) ) {
-		$data = json_decode( (string) wp_remote_retrieve_body( $resp ), true );
-		if ( is_array( $data ) && ! empty( $data['tag_name'] ) ) {
-			$package = '';
-			if ( ! empty( $data['assets'] ) && is_array( $data['assets'] ) ) {
-				foreach ( $data['assets'] as $asset ) {
-					if ( ! empty( $asset['browser_download_url'] ) && '.zip' === substr( (string) $asset['browser_download_url'], -4 ) ) {
-						$package = (string) $asset['browser_download_url'];
-						break;
-					}
-				}
-			}
-			if ( '' === $package && ! empty( $data['zipball_url'] ) ) {
-				$package = (string) $data['zipball_url'];
-			}
-			$info = array(
-				'version' => ltrim( (string) $data['tag_name'], 'vV' ),
-				'package' => $package,
-				'url'     => isset( $data['html_url'] ) ? (string) $data['html_url'] : 'https://github.com/tobaye/TobPress/releases',
-			);
-		}
+		$info = tobpress_parse_release( json_decode( (string) wp_remote_retrieve_body( $resp ), true ) );
 	}
-	// Cache failures too (as an empty array) so a GitHub outage does
-	// not slow down every update check; retry after 12 hours.
-	set_transient( 'tobpress_latest_release', is_array( $info ) ? $info : array(), 12 * HOUR_IN_SECONDS );
+	if ( is_array( $info ) ) {
+		set_transient( 'tobpress_latest_release', $info, 12 * HOUR_IN_SECONDS );
+	} else {
+		// Cache failures only briefly (1 hour, was 12) so a transient
+		// GitHub outage does not hide a new release for half a day,
+		// while still not slowing every update check.
+		set_transient( 'tobpress_latest_release', array(), HOUR_IN_SECONDS );
+	}
 	return $info;
 }
+
+/**
+ * Where an unpacked update source should end up (pure, testable):
+ * the theme slug directory inside the upgrade working dir, or ''
+ * when the source already has the right name.
+ */
+function tobpress_update_source_target( $source, $remote_source, $slug ) {
+	$source = rtrim( (string) $source, '/' );
+	if ( '' === $source || basename( $source ) === $slug ) {
+		return '';
+	}
+	return rtrim( (string) $remote_source, '/' ) . '/' . $slug;
+}
+
+/**
+ * Rename the unpacked update folder to the theme slug. Release zips
+ * already contain tobpress/, but the zipball fallback unpacks to
+ * tobaye-TobPress-<sha>/, which WordPress would otherwise install
+ * as a separate theme instead of updating this one.
+ *
+ * @param string $source        Unpacked source directory.
+ * @param string $remote_source Upgrade working directory.
+ * @param object $upgrader      Upgrader instance (unused).
+ * @param array  $hook_extra    Upgrade context.
+ * @return string|WP_Error
+ */
+function tobpress_update_source_selection( $source, $remote_source, $upgrader = null, $hook_extra = array() ) {
+	if ( empty( $hook_extra['theme'] ) || get_template() !== $hook_extra['theme'] ) {
+		return $source;
+	}
+	$target = tobpress_update_source_target( $source, $remote_source, get_template() );
+	if ( '' === $target ) {
+		return $source;
+	}
+	global $wp_filesystem;
+	if ( ! $wp_filesystem ) {
+		return $source;
+	}
+	if ( $wp_filesystem->exists( $target ) ) {
+		$wp_filesystem->delete( $target, true );
+	}
+	if ( ! $wp_filesystem->move( rtrim( (string) $source, '/' ), $target ) ) {
+		return new WP_Error( 'tobpress_update_rename', __( 'TobPress 更新包目录改名失败。', 'tobpress' ) );
+	}
+	return $target . '/';
+}
+add_filter( 'upgrader_source_selection', 'tobpress_update_source_selection', 10, 4 );
 
 /**
  * Offer the GitHub release as an update when it is newer.
@@ -81,17 +166,21 @@ function tobpress_check_update( $transient ) {
 	$latest = tobpress_latest_release();
 	if ( $latest && '' !== $latest['package'] && version_compare( $latest['version'], TOBPRESS_VERSION, '>' ) ) {
 		$transient->response[ $slug ] = array(
-			'theme'       => $slug,
-			'new_version' => $latest['version'],
-			'url'         => $latest['url'],
-			'package'     => $latest['package'],
+			'theme'        => $slug,
+			'new_version'  => $latest['version'],
+			'url'          => $latest['url'],
+			'package'      => $latest['package'],
+			'requires'     => '6.6',
+			'requires_php' => '8.0',
 		);
 	} else {
 		$transient->no_update[ $slug ] = array(
-			'theme'       => $slug,
-			'new_version' => TOBPRESS_VERSION,
-			'url'         => 'https://github.com/tobaye/TobPress',
-			'package'     => '',
+			'theme'        => $slug,
+			'new_version'  => TOBPRESS_VERSION,
+			'url'          => 'https://github.com/tobaye/TobPress',
+			'package'      => '',
+			'requires'     => '6.6',
+			'requires_php' => '8.0',
 		);
 	}
 	return $transient;

@@ -130,17 +130,81 @@ function tobpress_strip_hidden_content( $content ) {
 }
 
 /**
- * Strip hidden blocks from excerpts and feed output.
+ * Strip hidden blocks from feed output.
  *
- * @param string $text Excerpt or feed content.
+ * @param string $text Feed content.
  * @return string
  */
 function tobpress_strip_hidden_filter( $text ) {
 	return tobpress_strip_hidden_content( $text );
 }
-add_filter( 'get_the_excerpt', 'tobpress_strip_hidden_filter' );
 add_filter( 'the_content_feed', 'tobpress_strip_hidden_filter' );
 add_filter( 'the_excerpt_rss', 'tobpress_strip_hidden_filter' );
+
+/**
+ * Build an excerpt from raw content with hidden blocks removed first.
+ *
+ * Pure helper (no post lookup) so the leak path is unit-testable:
+ * the password and hidden body are gone before tags/shortcodes are
+ * stripped and words are trimmed, unlike core wp_trim_excerpt(),
+ * which strips the shortcode tags but keeps the gated inner text.
+ *
+ * @param string $content Raw post content or manual excerpt.
+ * @param int    $length  Word limit.
+ * @param string $more    Suffix appended when trimmed.
+ * @return string
+ */
+function tobpress_excerpt_from_content( $content, $length = 55, $more = '…' ) {
+	$text = tobpress_strip_hidden_content( (string) $content );
+	$text = strip_shortcodes( $text );
+	$text = wp_strip_all_tags( $text );
+	return wp_trim_words( $text, max( 1, (int) $length ), $more );
+}
+
+/**
+ * Take over excerpt generation so hidden blocks are stripped from
+ * the raw source before any trimming happens.
+ *
+ * Core's wp_trim_excerpt() cannot be fixed with a later filter: by
+ * the time get_the_excerpt filters run after it, the shortcode tags
+ * are gone and only the gated plain text remains. So this replaces
+ * wp_trim_excerpt() on get_the_excerpt entirely. That single path
+ * feeds post cards, the REST excerpt.rendered field, RSS excerpts
+ * and oEmbed, so all of them inherit the stripping. Manual
+ * excerpts keep core behaviour (returned as written) except hidden
+ * blocks are removed. A post whose visible text is empty (all
+ * hidden) yields an empty excerpt rather than leaking.
+ *
+ * @param string       $text Manual excerpt, '' when none.
+ * @param WP_Post|null $post Post object.
+ * @return string
+ */
+function tobpress_generate_excerpt( $text, $post = null ) {
+	if ( null === $post ) {
+		$post = get_post();
+	}
+	if ( $post && function_exists( 'post_password_required' ) && post_password_required( $post ) ) {
+		return $text;
+	}
+	if ( '' !== trim( (string) $text ) ) {
+		return tobpress_strip_hidden_content( (string) $text );
+	}
+	if ( ! $post || ! isset( $post->post_content ) ) {
+		return '';
+	}
+	$content = (string) $post->post_content;
+	// Respect the <!--more--> split the way core does: only the
+	// part before the marker feeds the auto excerpt.
+	$more_pos = strpos( $content, '<!--more' );
+	if ( false !== $more_pos ) {
+		$content = substr( $content, 0, $more_pos );
+	}
+	$length = (int) apply_filters( 'excerpt_length', 55 );
+	$more   = (string) apply_filters( 'excerpt_more', '…' );
+	return tobpress_excerpt_from_content( $content, $length, $more );
+}
+remove_filter( 'get_the_excerpt', 'wp_trim_excerpt' );
+add_filter( 'get_the_excerpt', 'tobpress_generate_excerpt', 10, 2 );
 
 /**
  * Strip hidden blocks from REST post/page responses, so the raw
@@ -172,6 +236,22 @@ function tobpress_rest_strip_hidden_content( $response, $post, $request ) {
 add_filter( 'rest_prepare_post', 'tobpress_rest_strip_hidden_content', 10, 3 );
 add_filter( 'rest_prepare_page', 'tobpress_rest_strip_hidden_content', 10, 3 );
 
+/**
+ * Register the REST stripping filter for every public post type
+ * exposed over REST, not just post/page: a custom type using the
+ * gated shortcodes must not leak raw content either.
+ */
+function tobpress_register_rest_hidden_filters() {
+	if ( ! function_exists( 'get_post_types' ) ) {
+		return;
+	}
+	$types = get_post_types( array( 'public' => true, 'show_in_rest' => true ), 'names' );
+	foreach ( (array) $types as $type ) {
+		add_filter( 'rest_prepare_' . $type, 'tobpress_rest_strip_hidden_content', 10, 3 );
+	}
+}
+add_action( 'rest_api_init', 'tobpress_register_rest_hidden_filters' );
+
 function tobpress_shortcode_login( $atts, $content = '' ) {
 	if ( is_feed() ) {
 		// Feeds are redistributed and cached; never embed gated text.
@@ -196,8 +276,42 @@ add_shortcode( 'tobpress_login', 'tobpress_shortcode_login' );
  * $post_id. The plain comment_author_email cookie is never trusted:
  * anyone can forge it with a commenter's address.
  */
-function tobpress_commented_token( $post_id, $email ) {
-	return hash_hmac( 'sha256', (int) $post_id . '|' . strtolower( (string) $email ), wp_salt() );
+function tobpress_commented_token( $post_id, $email, $expires = 0 ) {
+	return hash_hmac( 'sha256', (int) $post_id . '|' . strtolower( (string) $email ) . '|' . (int) $expires, wp_salt() );
+}
+
+/**
+ * Build the reply-unlock cookie value: base64url(email).expires.token.
+ * The expiry is inside the HMAC, so a copied cookie stops working
+ * after 30 days instead of unlocking forever. (Pre-1.2.3 cookies
+ * without an expiry no longer verify; comment again to re-issue.)
+ */
+function tobpress_commented_cookie_value( $post_id, $email, $expires ) {
+	return rtrim( strtr( base64_encode( $email ), '+/', '-_' ), '=' ) . '.' . (int) $expires . '.' . tobpress_commented_token( $post_id, $email, $expires );
+}
+
+/**
+ * Verify a reply-unlock cookie value; returns the e-mail when the
+ * HMAC matches and the expiry is still in the future, '' otherwise.
+ */
+function tobpress_verify_commented_cookie( $post_id, $value, $now = null ) {
+	$parts = explode( '.', (string) $value, 3 );
+	if ( 3 !== count( $parts ) ) {
+		return '';
+	}
+	$expires = (int) $parts[1];
+	if ( $expires <= ( null === $now ? time() : (int) $now ) ) {
+		return '';
+	}
+	$email = base64_decode( strtr( $parts[0], '-_', '+/' ), true );
+	if ( false === $email ) {
+		return '';
+	}
+	$email = strtolower( sanitize_email( $email ) );
+	if ( ! $email || ! hash_equals( tobpress_commented_token( $post_id, $email, $expires ), $parts[2] ) ) {
+		return '';
+	}
+	return $email;
 }
 
 /**
@@ -221,8 +335,9 @@ function tobpress_issue_commented_cookie( $comment_id, $comment_approved, $comme
 	if ( ! $post_id || ! $email ) {
 		return;
 	}
-	$value = rtrim( strtr( base64_encode( $email ), '+/', '-_' ), '=' ) . '.' . tobpress_commented_token( $post_id, $email );
-	setcookie( 'tobpress_commented_' . $post_id, $value, time() + 30 * DAY_IN_SECONDS, COOKIEPATH, COOKIE_DOMAIN, is_ssl(), true );
+	$expires = time() + 30 * DAY_IN_SECONDS;
+	$value   = tobpress_commented_cookie_value( $post_id, $email, $expires );
+	setcookie( 'tobpress_commented_' . $post_id, $value, $expires, COOKIEPATH, COOKIE_DOMAIN, is_ssl(), true );
 }
 add_action( 'comment_post', 'tobpress_issue_commented_cookie', 10, 3 );
 
@@ -249,16 +364,8 @@ function tobpress_visitor_has_commented( $post_id ) {
 	if ( ! isset( $_COOKIE[ $cookie ] ) || ! is_string( $_COOKIE[ $cookie ] ) ) { // phpcs:ignore WordPress.Security.ValidatedSanitizedInput -- parsed and HMAC-checked below.
 		return false;
 	}
-	$parts = explode( '.', wp_unslash( $_COOKIE[ $cookie ] ), 2 ); // phpcs:ignore WordPress.Security.ValidatedSanitizedInput
-	if ( 2 !== count( $parts ) ) {
-		return false;
-	}
-	$email = base64_decode( strtr( $parts[0], '-_', '+/' ), true );
-	if ( false === $email ) {
-		return false;
-	}
-	$email = sanitize_email( $email );
-	if ( ! $email || ! hash_equals( tobpress_commented_token( $post_id, $email ), $parts[1] ) ) {
+	$email = tobpress_verify_commented_cookie( $post_id, wp_unslash( $_COOKIE[ $cookie ] ) ); // phpcs:ignore WordPress.Security.ValidatedSanitizedInput
+	if ( '' === $email ) {
 		return false;
 	}
 	$found = get_comments(
@@ -341,6 +448,30 @@ function tobpress_shortcode_pass( $atts, $content = '' ) {
 }
 add_shortcode( 'tobpress_pass', 'tobpress_shortcode_pass' );
 
+/**
+ * Transient key for password-unlock failures of one IP on one post.
+ */
+function tobpress_pass_fail_key( $ip, $post_id ) {
+	return 'tobpress_pass_fail_' . md5( (string) $ip . '|' . (int) $post_id );
+}
+
+/**
+ * Whether the failure count has reached the lockout threshold.
+ */
+function tobpress_pass_locked( $fails ) {
+	return (int) $fails >= 5;
+}
+
+/**
+ * Record one failed unlock attempt; returns the new count. Each
+ * failure refreshes the 10-minute window.
+ */
+function tobpress_pass_record_failure( $fail_key ) {
+	$fails = (int) get_transient( $fail_key ) + 1;
+	set_transient( $fail_key, $fails, 10 * MINUTE_IN_SECONDS );
+	return $fails;
+}
+
 function tobpress_pass_unlock() {
 	if ( 'POST' !== ( $_SERVER['REQUEST_METHOD'] ?? '' ) || empty( $_POST['tobpress_pass_post'] ) || ! isset( $_POST['tobpress_pass_try'] ) ) { // phpcs:ignore WordPress.Security.ValidatedSanitizedInput
 		return;
@@ -365,11 +496,14 @@ function tobpress_pass_unlock() {
 	}
 
 	// Rate limit: 5 failures per IP + post lock further tries for
-	// 10 minutes (each failure refreshes the window).
-	$ip       = isset( $_SERVER['REMOTE_ADDR'] ) ? sanitize_text_field( wp_unslash( $_SERVER['REMOTE_ADDR'] ) ) : ''; // phpcs:ignore WordPress.Security.ValidatedSanitizedInput
-	$fail_key = 'tobpress_pass_fail_' . md5( $ip . '|' . $post_id );
+	// 10 minutes (each failure refreshes the window). The IP comes
+	// from the shared tobpress_client_ip() so a reverse proxy /
+	// Cloudflare front does not collapse every visitor into one
+	// bucket (which would let anyone lock the whole site out).
+	$ip       = function_exists( 'tobpress_client_ip' ) ? tobpress_client_ip() : ( isset( $_SERVER['REMOTE_ADDR'] ) ? sanitize_text_field( wp_unslash( $_SERVER['REMOTE_ADDR'] ) ) : '' ); // phpcs:ignore WordPress.Security.ValidatedSanitizedInput
+	$fail_key = tobpress_pass_fail_key( $ip, $post_id );
 	$fails    = (int) get_transient( $fail_key );
-	if ( $fails >= 5 ) {
+	if ( tobpress_pass_locked( $fails ) ) {
 		wp_safe_redirect( add_query_arg( 'tb_pass_err', '2', $target ) );
 		exit;
 	}
@@ -419,7 +553,7 @@ function tobpress_pass_unlock() {
 			}
 		}
 	}
-	set_transient( $fail_key, $fails + 1, 10 * MINUTE_IN_SECONDS );
+	tobpress_pass_record_failure( $fail_key );
 	wp_safe_redirect( add_query_arg( 'tb_pass_err', '1', $target ) );
 	exit;
 }

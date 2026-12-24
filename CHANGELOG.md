@@ -2,6 +2,27 @@
 
 本项目使用语义化版本（SemVer）。`style.css` 的 Version 与 `functions.php` 的 `TOBPRESS_VERSION` 常量保持一致。
 
+## [1.2.3] - 2026-12-24
+
+### 安全修复（1.2.2 复核清单全修）
+
+- 自动摘要不再泄漏隐藏内文：主题接管摘要生成，剥除发生在截字之前，卡片、首页轮播、REST excerpt、RSS、oEmbed 全覆盖；轮播改走 get_the_excerpt；REST 剥除覆盖所有公开文章类型。
+- 浏览量 Ajax 打点加每 IP/文章 30 分钟去重，脚本循环 POST 刷不动计数与热门排行。
+- 真实访客 IP 口径统一：点赞/浏览/密码限流共用 tobpress_client_ip()，Cloudflare 橙云（边缘网段表）与 Tunnel/本机反代（私网对端）后正确取 CF-Connecting-IP，直连源站忽略可伪造的转发头，其他代理可过滤器 opt-in。反代后不再全站共用一个限流桶。
+- 回复可见 Cookie 带过期（30 天，过期在 HMAC 内），复制的 Cookie 不能长期解锁；旧版无过期 Cookie 失效，需重新评论签发。
+
+### 优化
+
+- 自托管更新：只认 tobpress*.zip 资产，zipball 兜底升级时目录自动改名为主题 slug；失败缓存 12 小时缩到 1 小时；更新响应补 requires/requires_php。
+- 归档页取消 500 篇静默截断，列全部已发布文章，总数与年份计数对齐。
+- 读者墙 transient 只存作者/ID/头像哈希等必要字段，评论状态变更即失效；随机文章池改全量已发布 ID 抽样，旧文同样能抽到。
+- Ajax 评论后回复链接改委托绑定，换入的新评论区回复功能不再失效；站点总字数剥除隐藏内文后统计。
+- 导航支持两级、三级不显示，README 写明。
+
+### 工程
+
+- 单元测试扩覆盖：摘要剥除、REST 过滤、回复 HMAC 过期、密码限流、updater 解析、IP 信任规则、浏览去重；CI 加 PHP 8.0/8.3 矩阵与 phpcs（WPCS）报告任务（存量违规未清零前非阻断）；.gitattributes export-ignore 排除 tests/.github 进发布包；README 功能清单与后续规划对齐。
+
 ## [1.2.2] - 2026-12-24
 
 - 导航子菜单做实：桌面端下拉（hover / 键盘 focus-within 展开）、移动抽屉显示二级并缩进，此前子菜单无样式且移动端被 depth=1 藏掉。

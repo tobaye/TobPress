@@ -8,13 +8,14 @@ error_reporting( E_ALL );
 
 define( 'ABSPATH', __DIR__ . '/' );
 define( 'DAY_IN_SECONDS', 86400 );
+define( 'MINUTE_IN_SECONDS', 60 );
 define( 'HOUR_IN_SECONDS', 3600 );
 define( 'WEEK_IN_SECONDS', 604800 );
 define( 'YEAR_IN_SECONDS', 31536000 );
 define( 'COOKIEPATH', '/' );
 define( 'COOKIE_DOMAIN', '' );
 define( 'COOKIEHASH', 'testhash' );
-define( 'TOBPRESS_VERSION', '1.2.1' );
+define( 'TOBPRESS_VERSION', '1.2.3' );
 
 $GLOBALS['tb_filters'] = array();
 function add_filter( $hook, $cb, $prio = 10, $args = 1 ) { $GLOBALS['tb_filters'][ $hook ][] = $cb; return true; }
@@ -51,8 +52,13 @@ function get_permalink( $id = 0 ) { return 'https://example.com/?p=' . (int) $id
 function wp_login_url( $r = '' ) { return 'https://example.com/wp-login.php'; }
 function get_the_ID() { return 0; }
 function get_current_user_id() { return 0; }
-function get_comments( $args = array() ) { return 0; }
-function get_post( $id ) { return null; }
+function get_comments( $args = array() ) { return isset( $GLOBALS['tb_comments_result'] ) ? $GLOBALS['tb_comments_result'] : 0; }
+function get_post( $id = null ) { return isset( $GLOBALS['tb_post'] ) ? $GLOBALS['tb_post'] : null; }
+function post_password_required( $post = null ) { return false; }
+function get_post_types( $args = array(), $output = 'names' ) { return array( 'post', 'page', 'book' ); }
+function remove_filter( $hook, $cb, $prio = 10 ) { $GLOBALS['tb_removed_filters'][] = $hook . ':' . $cb; return true; }
+function get_template() { return 'tobpress'; }
+class WP_Error { public $code; public $message; public function __construct( $c = '', $m = '' ) { $this->code = $c; $this->message = $m; } }
 function get_theme_mod( $k, $d = false ) { return $d; }
 function set_theme_mod( $k, $v ) { $GLOBALS['tb_mods'][ $k ] = $v; return true; }
 function get_theme_mods() { return isset( $GLOBALS['tb_mods'] ) ? $GLOBALS['tb_mods'] : array(); }
@@ -70,14 +76,18 @@ function update_post_meta( $id, $k, $v ) { return true; }
 function delete_post_meta( $id, $k ) { return true; }
 function wp_strip_all_tags( $s ) { return strip_tags( (string) $s ); }
 function strip_shortcodes( $c ) { return preg_replace( '/\[[^\]]+\]/', '', (string) $c ); }
-function wp_trim_words( $t, $n = 55, $more = null ) { return $t; }
+function wp_trim_words( $t, $n = 55, $more = null ) {
+	$words = preg_split( '/\s+/', trim( (string) $t ) );
+	if ( count( $words ) <= $n ) { return trim( (string) $t ); }
+	return implode( ' ', array_slice( $words, 0, $n ) ) . ( null === $more ? '…' : $more );
+}
 function get_bloginfo( $k ) { return 'Test'; }
 function add_query_arg( $args, $url ) { return $url . '?' . http_build_query( (array) $args ); }
 function admin_url( $p = '' ) { return 'https://example.com/wp-admin/' . $p; }
 function wp_safe_redirect( $u ) { $GLOBALS['tb_redirect'] = $u; return true; }
 function nocache_headers() {}
 function wp_die( $m = '' ) { throw new Exception( is_string( $m ) ? $m : 'die' ); }
-function apply_filters( $hook, $value ) { return $value; }
+function apply_filters( $hook, $value ) { return isset( $GLOBALS['tb_filter_values'][ $hook ] ) ? $GLOBALS['tb_filter_values'][ $hook ] : $value; }
 function get_term( $id, $tax = '' ) { return null; }
 function is_wp_error( $t ) { return false; }
 function get_term_meta( $id, $k, $single = false ) { return ''; }
@@ -88,6 +98,8 @@ require $root . '/inc/customizer.php';
 require $root . '/inc/shortcodes.php';
 require $root . '/inc/seo.php';
 require $root . '/inc/tools.php';
+require $root . '/inc/stats.php';
+require $root . '/inc/updater.php';
 
 $fail = 0;
 function check( $name, $cond ) {
@@ -139,6 +151,100 @@ check( 'nav icon: no class leaves title plain', '词光' === tobpress_cat_nav_me
 /* 3. Password token is HMAC, not the password. */
 $tok = tobpress_pass_token( 42, 's3cret' );
 check( 'pass token: hmac hex, no plaintext', 64 === strlen( $tok ) && false === strpos( $tok, 's3cret' ) );
+
+/* 1.2.3-1. Auto excerpt must not leak hidden body or password. */
+$leak_post = (object) array( 'ID' => 7, 'post_excerpt' => '', 'post_content' => '[tobpress_pass pwd="s3cret"]hidden words here[/tobpress_pass] public opening text for readers' );
+$auto = tobpress_generate_excerpt( '', $leak_post );
+check( 'excerpt: auto excerpt has no hidden body', false === strpos( $auto, 'hidden' ) );
+check( 'excerpt: auto excerpt has no password', false === strpos( $auto, 's3cret' ) );
+check( 'excerpt: auto excerpt keeps public text', false !== strpos( $auto, 'public opening' ) );
+$manual = tobpress_generate_excerpt( 'intro [tobpress_login]members only[/tobpress_login] outro', $leak_post );
+check( 'excerpt: manual excerpt stripped', false === strpos( $manual, 'members' ) && false !== strpos( $manual, 'intro' ) && false !== strpos( $manual, 'outro' ) );
+$all_hidden = tobpress_generate_excerpt( '', (object) array( 'ID' => 8, 'post_excerpt' => '', 'post_content' => '[tobpress_reply]only gated[/tobpress_reply]' ) );
+check( 'excerpt: all-hidden post yields empty excerpt', '' === trim( $all_hidden ) );
+check( 'excerpt: core wp_trim_excerpt replaced', in_array( 'get_the_excerpt:wp_trim_excerpt', $GLOBALS['tb_removed_filters'], true ) );
+$index_src = file_get_contents( $root . '/index.php' );
+check( 'carousel: uses get_the_excerpt path', false !== strpos( $index_src, 'get_the_excerpt( $tobpress_slide )' ) );
+check( 'carousel: no raw post_content excerpt', false === strpos( $index_src, '$tobpress_slide->post_content' ) && false === strpos( $index_src, '$tobpress_slide->post_excerpt' ) );
+
+/* 1.2.3-3. REST stripping covers custom types and excerpt field. */
+$GLOBALS['tb_filters'] = array();
+tobpress_register_rest_hidden_filters();
+check( 'rest: custom type filter registered', isset( $GLOBALS['tb_filters']['rest_prepare_book'] ) );
+$resp = (object) array( 'data' => array(
+	'content' => array( 'raw' => 'a[tobpress_pass pwd="pw123"]secret[/tobpress_pass]b', 'rendered' => '<p>a</p>' ),
+	'excerpt' => array( 'raw' => '', 'rendered' => 'a[tobpress_login]secret2[/tobpress_login]b' ),
+) );
+$resp = tobpress_rest_strip_hidden_content( $resp, (object) array( 'ID' => 7 ), null );
+check( 'rest: raw content password+body stripped', false === strpos( $resp->data['content']['raw'], 'pw123' ) && false === strpos( $resp->data['content']['raw'], 'secret' ) );
+check( 'rest: excerpt rendered stripped', false === strpos( $resp->data['excerpt']['rendered'], 'secret2' ) );
+
+/* 1.2.3-10. Reply cookie expiry inside HMAC. */
+$exp = time() + 3600;
+$val = tobpress_commented_cookie_value( 7, 'Reader@Example.com', $exp );
+check( 'reply cookie: valid verifies to email', 'reader@example.com' === tobpress_verify_commented_cookie( 7, $val ) );
+check( 'reply cookie: expired rejected', '' === tobpress_verify_commented_cookie( 7, $val, $exp + 1 ) );
+check( 'reply cookie: tampered expiry rejected', '' === tobpress_verify_commented_cookie( 7, str_replace( '.' . $exp . '.', '.' . ( $exp + 99999 ) . '.', $val ) ) );
+check( 'reply cookie: legacy no-expiry rejected', '' === tobpress_verify_commented_cookie( 7, 'cmVhZGVyQGV4YW1wbGUuY29t.' . tobpress_commented_token( 7, 'reader@example.com' ) ) );
+$GLOBALS['tb_comments_result'] = 1;
+$_COOKIE['tobpress_commented_7'] = $val;
+check( 'reply: visitor_has_commented with valid cookie', true === tobpress_visitor_has_commented( 7 ) );
+$GLOBALS['tb_comments_result'] = 0;
+check( 'reply: no approved comment, no unlock', false === tobpress_visitor_has_commented( 7 ) );
+unset( $_COOKIE['tobpress_commented_7'] );
+
+/* 1.2.3-5. Client IP trust rules. */
+function tb_set_server( $remote, $cf = null, $xff = null ) {
+	$_SERVER['REMOTE_ADDR'] = $remote;
+	if ( null === $cf ) { unset( $_SERVER['HTTP_CF_CONNECTING_IP'] ); } else { $_SERVER['HTTP_CF_CONNECTING_IP'] = $cf; }
+	if ( null === $xff ) { unset( $_SERVER['HTTP_X_FORWARDED_FOR'] ); } else { $_SERVER['HTTP_X_FORWARDED_FOR'] = $xff; }
+}
+tb_set_server( '127.0.0.1', '203.0.113.9' );
+check( 'ip: tunnel/loopback peer trusts CF-Connecting-IP', '203.0.113.9' === tobpress_client_ip() );
+tb_set_server( '104.16.5.5', '203.0.113.10', '198.51.100.1' );
+check( 'ip: Cloudflare edge peer trusts CF-Connecting-IP', '203.0.113.10' === tobpress_client_ip() );
+tb_set_server( '104.16.5.5', null, '198.51.100.1' );
+check( 'ip: Cloudflare edge peer ignores XFF', '104.16.5.5' === tobpress_client_ip() );
+tb_set_server( '198.51.100.77', '203.0.113.11', '203.0.113.12' );
+check( 'ip: direct origin ignores spoofed forwarded headers', '198.51.100.77' === tobpress_client_ip() );
+$GLOBALS['tb_filter_values']['tobpress_trust_forwarded_headers'] = true;
+check( 'ip: opt-in filter trusts forwarded headers', '203.0.113.11' === tobpress_client_ip() );
+unset( $GLOBALS['tb_filter_values']['tobpress_trust_forwarded_headers'] );
+check( 'ip: cidr v4 match', tobpress_ip_in_cidr( '172.64.1.2', '172.64.0.0/13' ) && ! tobpress_ip_in_cidr( '172.72.1.2', '172.64.0.0/13' ) );
+check( 'ip: cidr v6 match', tobpress_ip_in_cidr( '2606:4700::1', '2606:4700::/32' ) && ! tobpress_ip_in_cidr( '2606:4701::1', '2606:4700::/32' ) );
+
+/* 1.2.3-4/5. View dedupe + password failure lockout share IP logic. */
+tb_set_server( '203.0.113.20' );
+$GLOBALS['tb_transients'] = array();
+check( 'view: first beacon counts', true === tobpress_view_rate_limit_ok( 7 ) );
+check( 'view: repeat beacon deduped', false === tobpress_view_rate_limit_ok( 7 ) );
+check( 'view: other post still counts', true === tobpress_view_rate_limit_ok( 8 ) );
+tb_set_server( '203.0.113.21' );
+check( 'view: other IP still counts', true === tobpress_view_rate_limit_ok( 7 ) );
+$fail_key = tobpress_pass_fail_key( '203.0.113.20', 7 );
+check( 'pass: fail key differs per IP', $fail_key !== tobpress_pass_fail_key( '203.0.113.21', 7 ) );
+for ( $i = 1; $i <= 5; $i++ ) { $n = tobpress_pass_record_failure( $fail_key ); }
+check( 'pass: locked at 5 failures', 5 === $n && tobpress_pass_locked( $n ) && ! tobpress_pass_locked( 4 ) );
+
+/* 1.2.3-6. Updater parsing + source rename target. */
+$rel = tobpress_parse_release( array(
+	'tag_name' => 'v1.2.3',
+	'html_url' => 'https://example.com/r',
+	'zipball_url' => 'https://example.com/zipball',
+	'assets' => array(
+		array( 'name' => 'other.zip', 'browser_download_url' => 'https://example.com/other.zip' ),
+		array( 'name' => 'tobpress-1.2.3.zip', 'browser_download_url' => 'https://example.com/tobpress-1.2.3.zip' ),
+	),
+) );
+check( 'updater: picks theme zip asset, ignores unrelated zip', 'https://example.com/tobpress-1.2.3.zip' === $rel['package'] && '1.2.3' === $rel['version'] );
+$rel2 = tobpress_parse_release( array( 'tag_name' => 'v1.2.3', 'zipball_url' => 'https://example.com/zipball', 'assets' => array( array( 'name' => 'evil.zip', 'browser_download_url' => 'https://example.com/evil.zip' ) ) ) );
+check( 'updater: unrelated zip falls back to zipball', 'https://example.com/zipball' === $rel2['package'] );
+check( 'updater: zipball dir renamed to slug', '/tmp/up/tobpress' === tobpress_update_source_target( '/tmp/up/tobaye-TobPress-abc123', '/tmp/up', 'tobpress' ) );
+check( 'updater: correct dir left alone', '' === tobpress_update_source_target( '/tmp/up/tobpress', '/tmp/up', 'tobpress' ) );
+$tr = (object) array( 'checked' => array( 'tobpress' => '1.2.2' ), 'response' => array(), 'no_update' => array() );
+$GLOBALS['tb_transients']['tobpress_latest_release'] = array( 'version' => '1.2.4', 'package' => 'https://example.com/t.zip', 'url' => 'https://example.com/r' );
+$tr = tobpress_check_update( $tr );
+check( 'updater: response carries requires/requires_php', '6.6' === $tr->response['tobpress']['requires'] && '8.0' === $tr->response['tobpress']['requires_php'] );
 
 echo $fail ? "\n$fail failure(s)\n" : "\nAll tests passed\n";
 exit( $fail ? 1 : 0 );

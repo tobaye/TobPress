@@ -94,15 +94,75 @@ function tobpress_increment_comment_meta( $comment_id, $key ) {
 }
 
 /**
- * Best-effort client IP for rate limiting. Forwarded headers are only
- * trusted when the direct peer is a loopback/private proxy (e.g. a
- * Cloudflare Tunnel connector on the same host); on a directly exposed
- * origin they would be trivially spoofable, so REMOTE_ADDR wins there.
+ * Cloudflare edge ranges (https://www.cloudflare.com/ips/, fetched
+ * 2026-12-24). When REMOTE_ADDR is one of these, the request really
+ * came through Cloudflare's orange-cloud proxy, so CF-Connecting-IP
+ * is set by Cloudflare itself and can be trusted. Refresh this list
+ * if Cloudflare publishes new ranges.
+ */
+function tobpress_cloudflare_ranges() {
+	return array(
+		'173.245.48.0/20', '103.21.244.0/22', '103.22.200.0/22', '103.31.4.0/22',
+		'141.101.64.0/18', '108.162.192.0/18', '190.93.240.0/20', '188.114.96.0/20',
+		'197.234.240.0/22', '198.41.128.0/17', '162.158.0.0/15', '104.16.0.0/13',
+		'104.24.0.0/14', '172.64.0.0/13', '131.0.72.0/22',
+		'2400:cb00::/32', '2606:4700::/32', '2803:f800::/32', '2405:b500::/32',
+		'2405:8100::/32', '2a06:98c0::/29', '2c0f:f248::/32',
+	);
+}
+
+/**
+ * Whether $ip falls inside the CIDR range $cidr (IPv4 or IPv6).
+ */
+function tobpress_ip_in_cidr( $ip, $cidr ) {
+	$parts = explode( '/', (string) $cidr, 2 );
+	if ( 2 !== count( $parts ) ) {
+		return false;
+	}
+	$ip_bin  = inet_pton( (string) $ip );
+	$net_bin = inet_pton( $parts[0] );
+	if ( false === $ip_bin || false === $net_bin || strlen( $ip_bin ) !== strlen( $net_bin ) ) {
+		return false;
+	}
+	$bits  = (int) $parts[1];
+	$bytes = intdiv( $bits, 8 );
+	$rem   = $bits % 8;
+	if ( $bytes > 0 && substr( $ip_bin, 0, $bytes ) !== substr( $net_bin, 0, $bytes ) ) {
+		return false;
+	}
+	if ( 0 === $rem ) {
+		return true;
+	}
+	$mask = ( 0xFF << ( 8 - $rem ) ) & 0xFF;
+	return ( ord( $ip_bin[ $bytes ] ) & $mask ) === ( ord( $net_bin[ $bytes ] ) & $mask );
+}
+
+/**
+ * Best-effort client IP for rate limiting (likes, views, password
+ * unlocks all share this). Forwarded headers are spoofable on a
+ * directly exposed origin, so they are only trusted when the direct
+ * peer proves a proxy is in front:
+ *
+ * - peer is loopback/private/reserved (local reverse proxy or a
+ *   Cloudflare Tunnel connector on the same host): trust
+ *   CF-Connecting-IP, then the first X-Forwarded-For entry;
+ * - peer is a Cloudflare edge address (orange-cloud proxy): trust
+ *   CF-Connecting-IP only (Cloudflare sets it; XFF is not needed);
+ * - the site opts in via the tobpress_trust_forwarded_headers
+ *   filter (other known proxies): trust CF-Connecting-IP / XFF;
+ * - otherwise REMOTE_ADDR wins and forwarded headers are ignored.
+ *
+ * Without this, a proxied site would see one shared IP for every
+ * visitor: like limits would count once per hour site-wide and five
+ * bad password tries would lock out everyone.
  */
 function tobpress_client_ip() {
 	$remote = isset( $_SERVER['REMOTE_ADDR'] ) ? sanitize_text_field( wp_unslash( $_SERVER['REMOTE_ADDR'] ) ) : '';
-	if ( '' !== $remote && ! filter_var( $remote, FILTER_VALIDATE_IP, FILTER_FLAG_NO_PRIV_RANGE | FILTER_FLAG_NO_RES_RANGE ) ) {
-		foreach ( array( 'HTTP_CF_CONNECTING_IP', 'HTTP_X_FORWARDED_FOR' ) as $header ) {
+	if ( '' === $remote || ! filter_var( $remote, FILTER_VALIDATE_IP ) ) {
+		return $remote;
+	}
+	$forwarded = static function ( $headers ) {
+		foreach ( $headers as $header ) {
 			if ( empty( $_SERVER[ $header ] ) ) {
 				continue;
 			}
@@ -111,8 +171,42 @@ function tobpress_client_ip() {
 				return $candidate;
 			}
 		}
+		return '';
+	};
+	$is_public = (bool) filter_var( $remote, FILTER_VALIDATE_IP, FILTER_FLAG_NO_PRIV_RANGE | FILTER_FLAG_NO_RES_RANGE );
+	if ( ! $is_public ) {
+		$ip = $forwarded( array( 'HTTP_CF_CONNECTING_IP', 'HTTP_X_FORWARDED_FOR' ) );
+		return '' !== $ip ? $ip : $remote;
+	}
+	foreach ( tobpress_cloudflare_ranges() as $range ) {
+		if ( tobpress_ip_in_cidr( $remote, $range ) ) {
+			$ip = $forwarded( array( 'HTTP_CF_CONNECTING_IP' ) );
+			return '' !== $ip ? $ip : $remote;
+		}
+	}
+	if ( apply_filters( 'tobpress_trust_forwarded_headers', false, $remote ) ) {
+		$ip = $forwarded( array( 'HTTP_CF_CONNECTING_IP', 'HTTP_X_FORWARDED_FOR' ) );
+		return '' !== $ip ? $ip : $remote;
 	}
 	return $remote;
+}
+
+/**
+ * Generic per-IP short-window dedupe: true (and recorded) the first
+ * time this IP hits $bucket|$object inside $window seconds, false
+ * on repeats. Used for view beacons and like counters.
+ */
+function tobpress_rate_limit_ok( $bucket, $object, $window ) {
+	$ip = tobpress_client_ip();
+	if ( '' === $ip ) {
+		return true;
+	}
+	$key = 'tobpress_rl_' . md5( $bucket . '|' . $ip . '|' . $object );
+	if ( false !== get_transient( $key ) ) {
+		return false;
+	}
+	set_transient( $key, 1, (int) $window );
+	return true;
 }
 
 /**
@@ -122,16 +216,16 @@ function tobpress_client_ip() {
  * same IP already counted within the window.
  */
 function tobpress_like_rate_limit_ok( $object ) {
-	$ip = tobpress_client_ip();
-	if ( '' === $ip ) {
-		return true;
-	}
-	$key = 'tobpress_like_rl_' . md5( $ip . '|' . $object );
-	if ( false !== get_transient( $key ) ) {
-		return false;
-	}
-	set_transient( $key, 1, HOUR_IN_SECONDS );
-	return true;
+	return tobpress_rate_limit_ok( 'like', $object, HOUR_IN_SECONDS );
+}
+
+/**
+ * View dedupe: one counted view per IP per post per 30 minutes.
+ * The beacon nonce sits in the page, so without this a script could
+ * loop POSTs and inflate the counter (and the hot-posts ranking).
+ */
+function tobpress_view_rate_limit_ok( $post_id ) {
+	return tobpress_rate_limit_ok( 'view', 'post_' . (int) $post_id, 30 * MINUTE_IN_SECONDS );
 }
 
 /**
@@ -145,7 +239,7 @@ function tobpress_ajax_view() {
 	if ( ! $post_id || 'post' !== get_post_type( $post_id ) || 'publish' !== get_post_status( $post_id ) ) {
 		wp_send_json_error( array( 'message' => 'bad post' ), 400 );
 	}
-	if ( ( is_user_logged_in() && current_user_can( 'manage_options' ) ) || tobpress_is_bot_ua() ) {
+	if ( ( is_user_logged_in() && current_user_can( 'manage_options' ) ) || tobpress_is_bot_ua() || ! tobpress_view_rate_limit_ok( $post_id ) ) {
 		wp_send_json_success( array( 'count' => tobpress_get_views( $post_id ), 'counted' => false ) );
 	}
 	$count = tobpress_increment_post_meta( $post_id, 'tobpress_views' );
@@ -174,6 +268,22 @@ add_action( 'save_post', 'tobpress_flush_post_caches' );
 add_action( 'trashed_post', 'tobpress_flush_post_caches' );
 add_action( 'untrashed_post', 'tobpress_flush_post_caches' );
 add_action( 'deleted_post', 'tobpress_flush_post_caches', 10, 2 );
+
+/**
+ * Drop readers-wall transients when comment visibility changes, so a
+ * deleted/spammed/held commenter's avatar and link do not linger for
+ * the cache hour. Keys are per display count (4-24).
+ */
+function tobpress_flush_readers_cache() {
+	for ( $n = 4; $n <= 24; $n++ ) {
+		delete_transient( 'tobpress_readers_' . $n );
+	}
+}
+add_action( 'comment_post', 'tobpress_flush_readers_cache' );
+add_action( 'transition_comment_status', 'tobpress_flush_readers_cache' );
+add_action( 'deleted_comment', 'tobpress_flush_readers_cache' );
+add_action( 'trashed_comment', 'tobpress_flush_readers_cache' );
+add_action( 'spammed_comment', 'tobpress_flush_readers_cache' );
 
 /**
  * Hand the Ajax endpoint + nonce to the front-end script.
@@ -268,7 +378,8 @@ function tobpress_site_stats() {
 		// phpcs:ignore WordPress.DB.DirectDatabaseQuery -- batched content scan for word count.
 		$contents = $wpdb->get_col( $wpdb->prepare( "SELECT post_content FROM {$wpdb->posts} WHERE post_type = 'post' AND post_status = 'publish' ORDER BY ID ASC LIMIT %d OFFSET %d", $batch, $offset ) );
 		foreach ( $contents as $content ) {
-			$chars += mb_strlen( wp_strip_all_tags( strip_shortcodes( $content ) ), 'UTF-8' );
+			$visible = function_exists( 'tobpress_strip_hidden_content' ) ? tobpress_strip_hidden_content( $content ) : $content;
+			$chars += mb_strlen( wp_strip_all_tags( strip_shortcodes( $visible ) ), 'UTF-8' );
 		}
 		$offset += $batch;
 	} while ( count( $contents ) === $batch );

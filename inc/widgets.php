@@ -274,7 +274,11 @@ class TobPress_Readers_Widget extends WP_Widget {
 		// The deduped reader list changes slowly; cache the aggregate for
 		// an hour instead of scanning 80 comments on every page load.
 		$items = get_transient( 'tobpress_readers_' . $count );
-		if ( false === $items || ! is_array( $items ) ) {
+		// Only minimal display fields are cached (author, post/comment
+		// IDs, Gravatar hash) — never whole comment objects with
+		// e-mail/IP fields serialized into the database. Old-format
+		// caches (comment objects) are treated as misses and rebuilt.
+		if ( false === $items || ! is_array( $items ) || ( $items && ! is_array( $items[0] ) ) ) {
 			$admin = strtolower( (string) get_option( 'admin_email' ) );
 			$seen  = array();
 			$items = array();
@@ -284,7 +288,12 @@ class TobPress_Readers_Widget extends WP_Widget {
 					continue;
 				}
 				$seen[ $email ] = true;
-				$items[]        = $comment;
+				$items[]        = array(
+					'author'      => (string) $comment->comment_author,
+					'post_id'     => (int) $comment->comment_post_ID,
+					'comment_id'  => (int) $comment->comment_ID,
+					'avatar_hash' => md5( $email ),
+				);
 				if ( count( $items ) >= $count ) {
 					break;
 				}
@@ -298,9 +307,9 @@ class TobPress_Readers_Widget extends WP_Widget {
 		echo $args['before_widget']; // phpcs:ignore WordPress.Security.EscapeOutput
 		echo $args['before_title'] . esc_html( $title ) . $args['after_title']; // phpcs:ignore WordPress.Security.EscapeOutput
 		echo '<div class="tb-readers">';
-		foreach ( $items as $comment ) {
-			$label = $comment->comment_author . ' · 《' . get_the_title( $comment->comment_post_ID ) . '》';
-			echo '<a class="tb-reader" href="' . esc_url( get_comment_link( $comment ) ) . '" title="' . esc_attr( $label ) . '">' . get_avatar( $comment, 44, '', '', array( 'class' => 'tb-reader-avatar' ) ) . '</a>'; // phpcs:ignore WordPress.Security.EscapeOutput -- avatar markup is core-generated.
+		foreach ( $items as $reader ) {
+			$label = $reader['author'] . ' · 《' . get_the_title( $reader['post_id'] ) . '》';
+			echo '<a class="tb-reader" href="' . esc_url( get_comment_link( $reader['comment_id'] ) ) . '" title="' . esc_attr( $label ) . '">' . get_avatar( $reader['avatar_hash'], 44, '', '', array( 'class' => 'tb-reader-avatar' ) ) . '</a>'; // phpcs:ignore WordPress.Security.EscapeOutput -- avatar markup is core-generated.
 		}
 		echo '</div>';
 		echo $args['after_widget']; // phpcs:ignore WordPress.Security.EscapeOutput
@@ -341,13 +350,14 @@ class TobPress_Random_Widget extends WP_Widget {
 	public function widget( $args, $instance ) {
 		$count = isset( $instance['count'] ) ? max( 1, min( 10, absint( $instance['count'] ) ) ) : 5;
 		// ORDER BY RAND() scans and sorts the whole posts table; instead
-		// cache a pool of the 100 newest published IDs for an hour and
-		// shuffle in PHP. The pool is flushed when a post changes.
+		// cache the IDs of all published posts for an hour and shuffle
+		// in PHP, so old posts are just as likely to surface as new
+		// ones. The pool is flushed when a post changes.
 		$pool = get_transient( 'tobpress_random_pool' );
 		if ( false === $pool || ! is_array( $pool ) ) {
 			$pool = get_posts(
 				array(
-					'posts_per_page'      => 100,
+					'posts_per_page'      => -1,
 					'fields'              => 'ids',
 					'post_status'         => 'publish',
 					'ignore_sticky_posts' => true,

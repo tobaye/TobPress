@@ -578,6 +578,32 @@
 		initCommentExtras(document);
 	});
 
+	/* ---------------- Comment reply links (delegated) ---------------- */
+	// Core comment-reply.js binds .comment-reply-link clicks once on
+	// page load; after the Ajax submit swaps in a fresh #comments
+	// section those bindings are gone. A single capture-phase
+	// delegated handler covers both the original and swapped-in
+	// links (and stops core's own handler double-firing).
+	document.addEventListener('click', function (e) {
+		var link = e.target.closest ? e.target.closest('.comment-reply-link') : null;
+		if (!link || !window.addComment || typeof window.addComment.moveForm !== 'function') {
+			return;
+		}
+		var commentId = link.getAttribute('data-commentid');
+		var postId = link.getAttribute('data-postid');
+		if (!commentId || !postId) {
+			return;
+		}
+		e.preventDefault();
+		e.stopPropagation();
+		window.addComment.moveForm(
+			link.getAttribute('data-belowelement') || ('comment-' + commentId),
+			commentId,
+			link.getAttribute('data-respondelement') || 'respond',
+			postId
+		);
+	}, true);
+
 	/* ---------------- Ajax comment submit (progressive enhancement) ---------------- */
 	// On any failure we NEVER fall back to a native re-submit: the
 	// comment may already be saved server-side (moderation/error page

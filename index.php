@@ -96,7 +96,7 @@ $tobpress_card_style  = (string) get_theme_mod( 'tobpress_card_style', 'list' );
 									<?php endif; ?>
 									<div class="tb-slide-body">
 										<h2 class="tb-slide-title"><a href="<?php echo esc_url( get_permalink( $tobpress_slide ) ); ?>"><?php echo esc_html( get_the_title( $tobpress_slide ) ); ?></a></h2>
-										<p class="tb-slide-excerpt"><?php echo esc_html( wp_trim_words( wp_strip_all_tags( $tobpress_slide->post_excerpt ? $tobpress_slide->post_excerpt : $tobpress_slide->post_content ), 24, '…' ) ); ?></p>
+										<p class="tb-slide-excerpt"><?php echo esc_html( wp_trim_words( get_the_excerpt( $tobpress_slide ), 24, '…' ) ); ?></p>
 									</div>
 								</article>
 							<?php endforeach; ?>

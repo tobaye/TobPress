@@ -10,11 +10,17 @@ permissions:
 jobs:
   lint-and-test:
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        # Theme declares PHP 8.0+ (style.css Requires PHP); test the
+        # floor and the current development version.
+        php-version: ['8.0', '8.3']
     steps:
       - uses: actions/checkout@v4
       - uses: shivammathur/setup-php@v2
         with:
-          php-version: '8.3'
+          php-version: ${{ matrix.php-version }}
       - name: PHP syntax check
         run: find . -name '*.php' -print0 | xargs -0 -n1 php -l
       - name: theme.json is valid JSON
@@ -23,3 +29,24 @@ jobs:
         run: node --check assets/js/tobpress.js
       - name: Unit tests (WP stubs)
         run: php tests/run.php
+
+  phpcs:
+    # Non-blocking for now: the theme predates WPCS enforcement and
+    # still carries ~170 mostly docblock/alignment violations
+    # (measured 2026-12-24, WPCS 3.1). The report runs and is visible
+    # on every push; flip continue-on-error off once the baseline is
+    # cleaned up so it becomes a real gate.
+    continue-on-error: true
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.3'
+          tools: phpcs
+      - name: Install WordPress Coding Standards
+        run: |
+          composer global require --no-interaction wp-coding-standards/wpcs dealerdirect/phpcodesniffer-composer-installer
+          echo "$(composer global config bin-dir --absolute)" >> "$GITHUB_PATH"
+      - name: PHPCS (WordPress standard)
+        run: phpcs --standard=phpcs.xml.dist
