@@ -77,8 +77,13 @@ function admin_url( $p = '' ) { return 'https://example.com/wp-admin/' . $p; }
 function wp_safe_redirect( $u ) { $GLOBALS['tb_redirect'] = $u; return true; }
 function nocache_headers() {}
 function wp_die( $m = '' ) { throw new Exception( is_string( $m ) ? $m : 'die' ); }
+function apply_filters( $hook, $value ) { return $value; }
+function get_term( $id, $tax = '' ) { return null; }
+function is_wp_error( $t ) { return false; }
+function get_term_meta( $id, $k, $single = false ) { return ''; }
 
 $root = dirname( __DIR__ );
+require $root . '/inc/category-icons.php';
 require $root . '/inc/customizer.php';
 require $root . '/inc/shortcodes.php';
 require $root . '/inc/seo.php';
@@ -122,6 +127,14 @@ if ( function_exists( 'tobpress_sanitize_import_value' ) ) {
 /* 20. Related count clamp. */
 check( 'related clamp: 999 -> 6', 6 === tobpress_sanitize_related_count( 999 ) );
 check( 'related clamp: -3 -> 3 (absint semantics, within 0-6)', 3 === tobpress_sanitize_related_count( -3 ) );
+
+/* Nav icon class for non-category menu items. */
+$nav_item = (object) array( 'object' => 'custom', 'object_id' => 166, 'classes' => array( 'tb-icon-book' ) );
+$nav_out = tobpress_cat_nav_menu_icon( '词光', $nav_item );
+check( 'nav icon: tb-icon-book prepends svg + span title', false !== strpos( $nav_out, 'tb-cat-ic' ) && false !== strpos( $nav_out, '<svg' ) && false !== strpos( $nav_out, '<span>词光</span>' ) );
+$nav_bad = (object) array( 'object' => 'custom', 'object_id' => 1, 'classes' => array( 'tb-icon-nope' ) );
+check( 'nav icon: unknown key leaves title plain', '词光' === tobpress_cat_nav_menu_icon( '词光', $nav_bad ) );
+check( 'nav icon: no class leaves title plain', '词光' === tobpress_cat_nav_menu_icon( '词光', (object) array( 'object' => 'page', 'object_id' => 140, 'classes' => array() ) ) );
 
 /* 3. Password token is HMAC, not the password. */
 $tok = tobpress_pass_token( 42, 's3cret' );
