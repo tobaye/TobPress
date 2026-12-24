@@ -13,7 +13,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 	exit;
 }
 
-define( 'TOBPRESS_VERSION', '1.2.1' );
+define( 'TOBPRESS_VERSION', '1.2.2' );
 
 /**
  * Theme setup.
