@@ -209,22 +209,63 @@ function tobpress_cat_link( $term, $class = '' ) {
 }
 
 /**
- * Prepend the category icon to category items in nav menus
- * (header nav and the mobile drawer share the primary menu).
+ * Icon markup by icon key, for menu items that are not categories.
+ * Color follows the first keyword rule using that icon, else the
+ * primary blue.
+ *
+ * @param string $key Icon key from tobpress_cat_icons().
+ */
+function tobpress_nav_icon( $key ) {
+	$icons = tobpress_cat_icons();
+	if ( ! isset( $icons[ $key ] ) ) {
+		return '';
+	}
+	$color = '#1f6fd0';
+	foreach ( tobpress_cat_default_rules() as $rule ) {
+		if ( $rule[1] === $key ) {
+			$color = $rule[2];
+			break;
+		}
+	}
+	$def = $icons[ $key ];
+	if ( ! empty( $def['fill'] ) ) {
+		$svg = '<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">' . $def['svg'] . '</svg>';
+	} else {
+		$svg = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">' . $def['svg'] . '</svg>';
+	}
+
+	return '<span class="tb-cat-ic" style="--tb-cat-c:' . esc_attr( $color ) . '" aria-hidden="true">' . $svg . '</span>';
+}
+
+/**
+ * Prepend an icon to nav menu items (header nav and the mobile
+ * drawer share the primary menu). Category items get their category
+ * icon; any other item (page, custom link) can opt in with a
+ * `tb-icon-<key>` CSS class on the menu item, e.g. `tb-icon-book`.
  *
  * @param string  $title Menu item title.
  * @param WP_Post $item  Menu item.
  */
 function tobpress_cat_nav_menu_icon( $title, $item ) {
-	if ( ! $item || 'category' !== $item->object || empty( $item->object_id ) ) {
+	if ( ! $item ) {
 		return $title;
 	}
-	$term = get_term( (int) $item->object_id, 'category' );
-	if ( ! $term || is_wp_error( $term ) ) {
-		return $title;
+	if ( 'category' === $item->object && ! empty( $item->object_id ) ) {
+		$term = get_term( (int) $item->object_id, 'category' );
+		if ( $term && ! is_wp_error( $term ) ) {
+			return tobpress_cat_icon( $term ) . '<span>' . $title . '</span>';
+		}
+	}
+	foreach ( (array) ( $item->classes ?? array() ) as $class ) {
+		if ( 0 === strpos( $class, 'tb-icon-' ) ) {
+			$icon = tobpress_nav_icon( substr( $class, 8 ) );
+			if ( '' !== $icon ) {
+				return $icon . '<span>' . $title . '</span>';
+			}
+		}
 	}
 
-	return tobpress_cat_icon( $term ) . '<span>' . $title . '</span>';
+	return $title;
 }
 add_filter( 'nav_menu_item_title', 'tobpress_cat_nav_menu_icon', 10, 2 );
 
