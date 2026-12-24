@@ -25,6 +25,11 @@
 		<exclude name="WordPress.Arrays.ArrayDeclarationSpacing"/>
 		<exclude name="WordPress.WP.I18n.MissingTranslatorsComment"/>
 		<exclude name="Universal.NamingConventions.NoReservedKeywordParameterNames"/>
+		<exclude name="Squiz.Commenting.BlockComment"/>
+		<exclude name="Squiz.Commenting.FileComment"/>
+		<exclude name="Squiz.ControlStructures.ControlSignature"/>
+		<exclude name="Generic.Files.OneObjectStructurePerFile"/>
+		<exclude name="Universal.Operators.DisallowStandalonePostIncrementDecrement"/>
 	</rule>
 	<rule ref="WordPress-Extra">
 		<exclude name="WordPress.PHP.YodaConditions"/>

@@ -472,12 +472,13 @@ function tobpress_total_char_count() {
 	do {
 		// phpcs:ignore WordPress.DB.DirectDatabaseQuery -- batched one-time backfill.
 		$rows = $wpdb->get_results( $wpdb->prepare( "SELECT p.ID, p.post_content FROM {$wpdb->posts} p LEFT JOIN {$wpdb->postmeta} m ON m.post_id = p.ID AND m.meta_key = %s WHERE p.post_type = 'post' AND p.post_status = 'publish' AND m.meta_id IS NULL ORDER BY p.ID ASC LIMIT %d", '_tobpress_char_count', 100 ) );
+		$row_count = is_array( $rows ) ? count( $rows ) : 0;
 		foreach ( (array) $rows as $row ) {
 			$count  = tobpress_visible_char_count( $row->post_content );
 			$total += $count;
 			update_post_meta( (int) $row->ID, '_tobpress_char_count', $count );
 		}
-	} while ( is_array( $rows ) && 100 === count( $rows ) );
+	} while ( 100 === $row_count );
 	return $total;
 }
 
@@ -539,7 +540,7 @@ function tobpress_build_site_stats() {
 	);
 	$days = 0;
 	if ( $first ) {
-		$days = max( 0, (int) floor( ( current_time( 'timestamp' ) - (int) get_post_time( 'U', true, $first[0] ) + ( get_option( 'gmt_offset' ) * HOUR_IN_SECONDS ) ) / DAY_IN_SECONDS ) );
+		$days = max( 0, (int) floor( ( time() - (int) get_post_time( 'U', true, $first[0] ) ) / DAY_IN_SECONDS ) );
 	}
 	return array(
 		'posts'    => $posts,
@@ -591,8 +592,9 @@ function tobpress_build_archives_data() {
 				'date_md' => get_the_date( 'm-d', $post ),
 			);
 		}
+		$post_count = count( $posts );
 		$paged++;
-	} while ( 200 === count( $posts ) );
+	} while ( 200 === $post_count );
 	return $groups;
 }
 
