@@ -2,7 +2,7 @@
 
 一套为个人博客而写的现代 WordPress 主题：混合（Hybrid）架构、设计令牌驱动、零 jQuery、深色模式、长文阅读体验优先。默认配色为清新蓝白（主色 `#1f6fd0`，对白字对比度 4.95:1，达 WCAG AA）。
 
-- 版本：1.2.1
+- 版本：1.2.2
 - 要求：WordPress 6.6+、PHP 8.0+（开发与实测环境为 WP 7.1 / PHP 8.3）
 - 许可证：GPL-2.0-or-later（见 `LICENSE`）
 - 更新：`Update URI: https://github.com/tobaye/TobPress`，自托管发布，不会被 WordPress.org 同名主题覆盖更新；主题内置 GitHub Release 更新检查（`inc/updater.php`，12 小时缓存），后台「外观 → 主题」会提示新版并可一键更新。
@@ -35,7 +35,7 @@
 - [x] 评论 Ajax 提交（失败不重交、防重复评论）+ 表情面板；审核/反垃圾走 WP 核心
 - [x] 短代码子集：提示框四色、折叠面板、按钮、下载按钮、登录可见、回复可见、密码可见
 - [x] 首页欢迎条、顶部公告条、移动端底部导航栏、文章页作者卡
-- [x] 分类彩色小图标（自动匹配 + 分类编辑页可覆盖图标/颜色）
+- [x] 分类彩色小图标（自动匹配 + 分类编辑页可覆盖图标/颜色；页面/自定义链接菜单项加 `tb-icon-<key>` 类同款图标，导航支持二级子菜单）
 - [x] 文章级 SEO 描述字段；读者墙 / 随机文章 / 标签云小工具
 - [x] 内置 SEO:canonical / description / OG / BlogPosting JSON-LD，一键关闭，SEO 插件在场自动让行
 - [x] 设置导入导出（工具 → TobPress 设置，theme mods 的 JSON)
