@@ -2,6 +2,11 @@
 
 本项目使用语义化版本（SemVer）。`style.css` 的 Version 与 `functions.php` 的 `TOBPRESS_VERSION` 常量保持一致。
 
+## [1.2.2] - 2026-12-24
+
+- 导航子菜单做实：桌面端下拉（hover / 键盘 focus-within 展开）、移动抽屉显示二级并缩进，此前子菜单无样式且移动端被 depth=1 藏掉。
+- 非分类菜单项（页面、自定义链接）可加 `tb-icon-<图标key>` CSS 类获得与分类条目同风格的图标，如 `tb-icon-book`。
+
 ## [1.2.1] - 2026-12-24
 
 ### 安全修复（评测清单 25 条全修）
