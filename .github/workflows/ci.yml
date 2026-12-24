@@ -31,12 +31,10 @@ jobs:
         run: php tests/run.php
 
   phpcs:
-    # Non-blocking for now: the theme predates WPCS enforcement and
-    # still carries ~170 mostly docblock/alignment violations
-    # (measured 2026-12-24, WPCS 3.1). The report runs and is visible
-    # on every push; flip continue-on-error off once the baseline is
-    # cleaned up so it becomes a real gate.
-    continue-on-error: true
+    # Blocking since 1.2.4: substantive sniffs (security, DB, i18n,
+    # naming) gate every push. Pure-style backlog (docblock
+    # completeness, alignment) is baselined as exclusions in
+    # phpcs.xml.dist with the rationale recorded there.
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4

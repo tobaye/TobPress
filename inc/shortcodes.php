@@ -291,7 +291,8 @@ function tobpress_commented_token( $post_id, $email, $expires = 0 ) {
  * without an expiry no longer verify; comment again to re-issue.)
  */
 function tobpress_commented_cookie_value( $post_id, $email, $expires ) {
-	return rtrim( strtr( base64_encode( $email ), '+/', '-_' ), '=' ) // phpcs:ignore WordPress.PHP.DiscouragedPHPFunctions.obfuscation_base64_encode -- transport encoding for the cookie, HMAC-verified, not obfuscation. . '.' . (int) $expires . '.' . tobpress_commented_token( $post_id, $email, $expires );
+	// phpcs:ignoreNextLine WordPress.PHP.DiscouragedPHPFunctions.obfuscation_base64_encode -- transport encoding for the cookie, HMAC-verified, not obfuscation.
+	return rtrim( strtr( base64_encode( $email ), '+/', '-_' ), '=' ) . '.' . (int) $expires . '.' . tobpress_commented_token( $post_id, $email, $expires );
 }
 
 /**
