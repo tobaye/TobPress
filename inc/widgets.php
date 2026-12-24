@@ -355,15 +355,18 @@ class TobPress_Random_Widget extends WP_Widget {
 		// ones. The pool is flushed when a post changes.
 		$pool = get_transient( 'tobpress_random_pool' );
 		if ( false === $pool || ! is_array( $pool ) ) {
+			// IDs only, cached hourly, shuffled in PHP.
+			// phpcs:disable WordPress.WP.PostsPerPage.posts_per_page_posts_per_page
 			$pool = get_posts(
 				array(
-					'posts_per_page'      => -1, // phpcs:ignore WordPress.WP.PostsPerPage.posts_per_page_posts_per_page -- IDs only, cached hourly, shuffled in PHP.
+					'posts_per_page'      => -1,
 					'fields'              => 'ids',
 					'post_status'         => 'publish',
 					'ignore_sticky_posts' => true,
 					'no_found_rows'       => true,
 				)
 			);
+			// phpcs:enable WordPress.WP.PostsPerPage.posts_per_page_posts_per_page
 			set_transient( 'tobpress_random_pool', $pool, HOUR_IN_SECONDS );
 		}
 		if ( ! $pool ) {

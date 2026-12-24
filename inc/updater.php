@@ -126,6 +126,7 @@ function tobpress_update_source_target( $source, $remote_source, $slug ) {
  * @param array  $hook_extra    Upgrade context.
  * @return string|WP_Error
  */
+// phpcs:ignoreNextLine Generic.CodeAnalysis.UnusedFunctionParameter.FoundAfterLastUsed -- filter signature, upgrader arg unused.
 function tobpress_update_source_selection( $source, $remote_source, $_upgrader = null, $hook_extra = array() ) {
 	if ( empty( $hook_extra['theme'] ) || get_template() !== $hook_extra['theme'] ) {
 		return $source;

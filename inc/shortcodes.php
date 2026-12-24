@@ -291,8 +291,11 @@ function tobpress_commented_token( $post_id, $email, $expires = 0 ) {
  * without an expiry no longer verify; comment again to re-issue.)
  */
 function tobpress_commented_cookie_value( $post_id, $email, $expires ) {
-	// phpcs:ignoreNextLine WordPress.PHP.DiscouragedPHPFunctions.obfuscation_base64_encode -- transport encoding for the cookie, HMAC-verified, not obfuscation.
-	return rtrim( strtr( base64_encode( $email ), '+/', '-_' ), '=' ) . '.' . (int) $expires . '.' . tobpress_commented_token( $post_id, $email, $expires );
+	// Transport encoding for the cookie, HMAC-verified, not obfuscation.
+	// phpcs:disable WordPress.PHP.DiscouragedPHPFunctions.obfuscation_base64_encode
+	$encoded = rtrim( strtr( base64_encode( $email ), '+/', '-_' ), '=' );
+	// phpcs:enable WordPress.PHP.DiscouragedPHPFunctions.obfuscation_base64_encode
+	return $encoded . '.' . (int) $expires . '.' . tobpress_commented_token( $post_id, $email, $expires );
 }
 
 /**

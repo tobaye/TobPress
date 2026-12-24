@@ -296,7 +296,8 @@ function tobpress_view_rate_limit_ok( $post_id ) {
  */
 function tobpress_ajax_view() {
 	check_ajax_referer( 'tobpress_like' );
-	$post_id = isset( $_POST['post_id'] ) ? (int) $_POST['post_id'] : 0; // phpcs:ignore WordPress.Security.NonceVerification -- check_ajax_referer() verified above.
+	// phpcs:ignoreNextLine WordPress.Security.NonceVerification.Recommended -- check_ajax_referer() verified above.
+	$post_id = isset( $_POST['post_id'] ) ? (int) $_POST['post_id'] : 0;
 	if ( ! $post_id || 'post' !== get_post_type( $post_id ) || 'publish' !== get_post_status( $post_id ) ) {
 		wp_send_json_error( array( 'message' => 'bad post' ), 400 );
 	}
@@ -383,7 +384,8 @@ function tobpress_like_button( $post_id = 0 ) {
  */
 function tobpress_ajax_like() {
 	check_ajax_referer( 'tobpress_like' );
-	$post_id = isset( $_POST['post_id'] ) ? (int) $_POST['post_id'] : 0; // phpcs:ignore WordPress.Security.NonceVerification -- check_ajax_referer() verified above.
+	// phpcs:ignoreNextLine WordPress.Security.NonceVerification.Recommended -- check_ajax_referer() verified above.
+	$post_id = isset( $_POST['post_id'] ) ? (int) $_POST['post_id'] : 0;
 	if ( ! $post_id || 'post' !== get_post_type( $post_id ) || 'publish' !== get_post_status( $post_id ) ) {
 		wp_send_json_error( array( 'message' => 'bad post' ), 400 );
 	}
@@ -622,7 +624,8 @@ function tobpress_comment_like_button( $comment_id ) {
 
 function tobpress_ajax_comment_like() {
 	check_ajax_referer( 'tobpress_like', 'nonce' );
-	$comment_id = isset( $_POST['comment_id'] ) ? (int) $_POST['comment_id'] : 0; // phpcs:ignore WordPress.Security.NonceVerification -- check_ajax_referer() verified above.
+	// phpcs:ignoreNextLine WordPress.Security.NonceVerification.Recommended -- check_ajax_referer() verified above.
+	$comment_id = isset( $_POST['comment_id'] ) ? (int) $_POST['comment_id'] : 0;
 	$comment    = $comment_id ? get_comment( $comment_id ) : null;
 	if ( ! $comment || '1' !== (string) $comment->comment_approved ) {
 		wp_send_json_error( array( 'message' => '评论不存在' ), 400 );
