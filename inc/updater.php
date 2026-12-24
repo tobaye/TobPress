@@ -23,11 +23,13 @@ if ( ! defined( 'ABSPATH' ) ) {
  *
  * The package is the release zip asset whose name matches the theme
  * (tobpress.zip or tobpress-<version>.zip); unrelated zip assets are
- * ignored rather than installed blindly. Only when no such asset
- * exists do we fall back to the source zipball, whose top folder is
- * tobaye-TobPress-<sha> — tobpress_update_source_selection() renames
- * it to the theme slug during upgrade so it does not install as a
- * second theme directory.
+ * ignored rather than installed blindly. There is deliberately NO
+ * fallback to the GitHub source zipball: that archive is the whole
+ * repository (tests/, CI config and all — .gitattributes
+ * export-ignore is not something to bet an install on), so a
+ * release without the theme zip asset offers no one-click package
+ * and tobpress_update_admin_notice() points the admin at the
+ * release page instead.
  *
  * @param mixed $data Decoded GitHub API payload.
  * @return array{version:string,package:string,url:string}|null
@@ -57,12 +59,7 @@ function tobpress_parse_release( $data ) {
 			$package = $fallback_asset;
 		}
 	}
-	if ( '' === $package && ! empty( $data['zipball_url'] ) ) {
-		$package = (string) $data['zipball_url'];
-	}
-	if ( '' === $package ) {
-		return null;
-	}
+	// No theme zip asset: package stays '' (no zipball fallback).
 	return array(
 		'version' => ltrim( (string) $data['tag_name'], 'vV' ),
 		'package' => $package,
@@ -116,10 +113,12 @@ function tobpress_update_source_target( $source, $remote_source, $slug ) {
 }
 
 /**
- * Rename the unpacked update folder to the theme slug. Release zips
- * already contain tobpress/, but the zipball fallback unpacks to
- * tobaye-TobPress-<sha>/, which WordPress would otherwise install
- * as a separate theme instead of updating this one.
+ * Rename the unpacked update folder to the theme slug and strip
+ * dev-only files. Release zips already contain tobpress/ without
+ * them, but a manually uploaded source archive unpacks to
+ * tobaye-TobPress-<sha>/ with tests/ and .github/ inside, which
+ * WordPress would otherwise install as a separate theme, dev files
+ * and all.
  *
  * @param string $source        Unpacked source directory.
  * @param string $remote_source Upgrade working directory.
@@ -131,11 +130,19 @@ function tobpress_update_source_selection( $source, $remote_source, $upgrader = 
 	if ( empty( $hook_extra['theme'] ) || get_template() !== $hook_extra['theme'] ) {
 		return $source;
 	}
+	global $wp_filesystem;
+	if ( $wp_filesystem ) {
+		foreach ( array( 'tests', '.github', 'phpcs.xml.dist', '.gitattributes', '.gitignore' ) as $dev_path ) {
+			$dev_full = rtrim( (string) $source, '/' ) . '/' . $dev_path;
+			if ( $wp_filesystem->exists( $dev_full ) ) {
+				$wp_filesystem->delete( $dev_full, true );
+			}
+		}
+	}
 	$target = tobpress_update_source_target( $source, $remote_source, get_template() );
 	if ( '' === $target ) {
 		return $source;
 	}
-	global $wp_filesystem;
 	if ( ! $wp_filesystem ) {
 		return $source;
 	}
@@ -148,6 +155,35 @@ function tobpress_update_source_selection( $source, $remote_source, $upgrader = 
 	return $target . '/';
 }
 add_filter( 'upgrader_source_selection', 'tobpress_update_source_selection', 10, 4 );
+
+
+/**
+ * When a newer release exists but carries no theme zip asset, say
+ * so in wp-admin with a link to the release page, instead of
+ * silently offering nothing (or worse, the source zipball).
+ */
+function tobpress_update_admin_notice() {
+	if ( ! current_user_can( 'update_themes' ) ) {
+		return;
+	}
+	$latest = tobpress_latest_release();
+	if ( ! $latest || '' !== $latest['package'] || ! version_compare( $latest['version'], TOBPRESS_VERSION, '>' ) ) {
+		return;
+	}
+	printf(
+		'<div class="notice notice-warning"><p>%s <a href="%s" target="_blank" rel="noopener">%s</a></p></div>',
+		esc_html(
+			sprintf(
+				/* translators: %s: new TobPress version. */
+				__( 'TobPress %s is available, but the release has no theme zip package, so one-click update is unavailable.', 'tobpress' ),
+				$latest['version']
+			)
+		),
+		esc_url( $latest['url'] ),
+		esc_html__( 'Open the release page', 'tobpress' )
+	);
+}
+add_action( 'admin_notices', 'tobpress_update_admin_notice' );
 
 /**
  * Offer the GitHub release as an update when it is newer.

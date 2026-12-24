@@ -192,9 +192,70 @@ function tobpress_client_ip() {
 }
 
 /**
+ * Atomically claim $key for $window seconds: true for exactly one
+ * caller, false for everyone else until the claim expires.
+ *
+ * A get_transient()/set_transient() pair is a read-then-write race:
+ * two concurrent requests can both see "not counted yet" and both
+ * count. add_option() instead relies on the UNIQUE index on
+ * wp_options.option_name, so the insert itself is the lock — only
+ * one concurrent caller wins. The stored value is the expiry
+ * timestamp; an expired claim is removed with a conditional DELETE
+ * (matching the exact old expiry) so a slow caller can never delete
+ * a fresh claim another request just won, then add_option() races
+ * again and still only one wins. No external cache or extra table
+ * needed; claims are non-autoloaded options.
+ *
+ * @param string $key    Claim key (option name, <=191 chars).
+ * @param int    $window Claim lifetime in seconds.
+ * @return bool
+ */
+function tobpress_atomic_claim( $key, $window ) {
+	$now    = time();
+	$expiry = $now + max( 1, (int) $window );
+	if ( add_option( $key, $expiry, '', false ) ) {
+		return true;
+	}
+	$existing = (int) get_option( $key, 0 );
+	if ( $existing > $now ) {
+		return false;
+	}
+	// Expired (or unreadable) claim: remove only that exact value.
+	global $wpdb;
+	if ( isset( $wpdb->options ) ) {
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery -- conditional delete is the atomicity mechanism.
+		$deleted = $wpdb->query( $wpdb->prepare( "DELETE FROM {$wpdb->options} WHERE option_name = %s AND option_value = %s", $key, (string) $existing ) );
+		wp_cache_delete( $key, 'options' );
+		if ( ! $deleted ) {
+			// Someone else already replaced it with a fresh claim.
+			return false;
+		}
+	} else {
+		delete_option( $key );
+	}
+	return (bool) add_option( $key, $expiry, '', false );
+}
+
+/**
+ * Opportunistically drop expired rate-limit claims so the options
+ * table does not accumulate one row per IP/object forever. Runs on
+ * roughly 1% of claims, bounded per run.
+ */
+function tobpress_cleanup_expired_claims() {
+	global $wpdb;
+	if ( ! isset( $wpdb->options ) || ! function_exists( 'wp_rand' ) || 1 !== wp_rand( 1, 100 ) ) {
+		return;
+	}
+	// phpcs:ignore WordPress.DB.DirectDatabaseQuery -- bounded cleanup of expired claim rows.
+	$wpdb->query( $wpdb->prepare( "DELETE FROM {$wpdb->options} WHERE option_name LIKE %s AND CAST(option_value AS UNSIGNED) < %d LIMIT 500", 'tobpress_rl\_%', time() ) );
+}
+
+/**
  * Generic per-IP short-window dedupe: true (and recorded) the first
  * time this IP hits $bucket|$object inside $window seconds, false
- * on repeats. Used for view beacons and like counters.
+ * on repeats. Used for view beacons and like counters. The claim is
+ * atomic (see tobpress_atomic_claim), so concurrent duplicates
+ * cannot both count.
  */
 function tobpress_rate_limit_ok( $bucket, $object, $window ) {
 	$ip = tobpress_client_ip();
@@ -202,11 +263,11 @@ function tobpress_rate_limit_ok( $bucket, $object, $window ) {
 		return true;
 	}
 	$key = 'tobpress_rl_' . md5( $bucket . '|' . $ip . '|' . $object );
-	if ( false !== get_transient( $key ) ) {
-		return false;
+	$ok  = tobpress_atomic_claim( $key, $window );
+	if ( $ok ) {
+		tobpress_cleanup_expired_claims();
 	}
-	set_transient( $key, 1, (int) $window );
-	return true;
+	return $ok;
 }
 
 /**
@@ -360,29 +421,112 @@ add_action( 'wp_ajax_nopriv_tobpress_like', 'tobpress_ajax_like' );
  * Site statistics (cached) — used by the stats widget.
  * ---------------------------------------------------------------- */
 
-function tobpress_site_stats() {
-	$stats = get_transient( 'tobpress_site_stats' );
-	if ( false !== $stats && is_array( $stats ) ) {
-		return $stats;
+/**
+ * Visible character count of one post's content: hidden blocks,
+ * shortcodes and HTML tags removed, so the total matches what
+ * readers actually see. Pure, testable.
+ *
+ * @param string $content Raw post_content.
+ * @return int
+ */
+function tobpress_visible_char_count( $content ) {
+	$visible = function_exists( 'tobpress_strip_hidden_content' ) ? tobpress_strip_hidden_content( (string) $content ) : (string) $content;
+	return tobpress_strlen( wp_strip_all_tags( strip_shortcodes( $visible ) ) );
+}
+
+/**
+ * Maintain the per-post character count incrementally: computed
+ * once when a post is saved and stored in post meta, so rebuilding
+ * site stats never rescans every post body.
+ */
+function tobpress_store_char_count( $post_id, $post = null ) {
+	if ( wp_is_post_revision( $post_id ) || wp_is_post_autosave( $post_id ) ) {
+		return;
 	}
+	$type = $post ? $post->post_type : get_post_type( $post_id );
+	if ( 'post' !== $type ) {
+		return;
+	}
+	$content = $post ? (string) $post->post_content : (string) get_post_field( 'post_content', $post_id );
+	update_post_meta( $post_id, '_tobpress_char_count', tobpress_visible_char_count( $content ) );
+}
+add_action( 'save_post', 'tobpress_store_char_count', 20, 2 );
+
+/**
+ * Total visible characters across published posts: one SQL SUM over
+ * the maintained meta, plus a batched backfill for posts saved
+ * before the meta existed (each backfilled once, then maintained
+ * by tobpress_store_char_count on save).
+ *
+ * @return int
+ */
+function tobpress_total_char_count() {
 	global $wpdb;
-	$posts = (int) wp_count_posts( 'post' )->publish;
-	// Total word count over stripped content: SQL cannot remove HTML tags
-	// and shortcodes, so walk post_content in batches (direct column
-	// reads, no post objects) and count what readers actually see. The
-	// result rides the one-hour transient above, so this stays cheap.
-	$chars  = 0;
-	$offset = 0;
-	$batch  = 100;
+	if ( ! isset( $wpdb->posts ) ) {
+		return 0;
+	}
+	// phpcs:ignore WordPress.DB.DirectDatabaseQuery -- aggregate over maintained meta.
+	$total = (int) $wpdb->get_var( $wpdb->prepare( "SELECT COALESCE(SUM(CAST(m.meta_value AS UNSIGNED)),0) FROM {$wpdb->posts} p INNER JOIN {$wpdb->postmeta} m ON m.post_id = p.ID AND m.meta_key = %s WHERE p.post_type = 'post' AND p.post_status = 'publish'", '_tobpress_char_count' ) );
+	// Backfill posts without the meta yet, in batches so a large
+	// site never loads every body at once.
 	do {
-		// phpcs:ignore WordPress.DB.DirectDatabaseQuery -- batched content scan for word count.
-		$contents = $wpdb->get_col( $wpdb->prepare( "SELECT post_content FROM {$wpdb->posts} WHERE post_type = 'post' AND post_status = 'publish' ORDER BY ID ASC LIMIT %d OFFSET %d", $batch, $offset ) );
-		foreach ( $contents as $content ) {
-			$visible = function_exists( 'tobpress_strip_hidden_content' ) ? tobpress_strip_hidden_content( $content ) : $content;
-			$chars += mb_strlen( wp_strip_all_tags( strip_shortcodes( $visible ) ), 'UTF-8' );
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery -- batched one-time backfill.
+		$rows = $wpdb->get_results( $wpdb->prepare( "SELECT p.ID, p.post_content FROM {$wpdb->posts} p LEFT JOIN {$wpdb->postmeta} m ON m.post_id = p.ID AND m.meta_key = %s WHERE p.post_type = 'post' AND p.post_status = 'publish' AND m.meta_id IS NULL ORDER BY p.ID ASC LIMIT %d", '_tobpress_char_count', 100 ) );
+		foreach ( (array) $rows as $row ) {
+			$count  = tobpress_visible_char_count( $row->post_content );
+			$total += $count;
+			update_post_meta( (int) $row->ID, '_tobpress_char_count', $count );
 		}
-		$offset += $batch;
-	} while ( count( $contents ) === $batch );
+	} while ( is_array( $rows ) && 100 === count( $rows ) );
+	return $total;
+}
+
+/**
+ * Single-flight cache rebuild helper: returns the cached transient,
+ * or rebuilds it under an atomic claim lock so a cache flush does
+ * not make every concurrent visitor redo the expensive build.
+ * Callers that lose the lock get the last built value (kept in a
+ * non-expiring option) instead of stampeding; only a site that has
+ * never built the value waits briefly for the winner.
+ *
+ * @param string   $transient Transient key.
+ * @param int      $ttl       Transient lifetime in seconds.
+ * @param callable $builder   Builds the fresh value.
+ * @return mixed
+ */
+function tobpress_single_flight_cache( $transient, $ttl, $builder ) {
+	$cached = get_transient( $transient );
+	if ( false !== $cached ) {
+		return $cached;
+	}
+	$lock_key = 'tobpress_lock_' . $transient;
+	if ( ! tobpress_atomic_claim( $lock_key, 60 ) ) {
+		$last = get_option( $transient . '_last', false );
+		if ( false !== $last ) {
+			return $last;
+		}
+		// First build ever: wait briefly for the winner to publish.
+		for ( $i = 0; $i < 20; $i++ ) {
+			usleep( 100000 );
+			$cached = get_transient( $transient );
+			if ( false !== $cached ) {
+				return $cached;
+			}
+		}
+		return call_user_func( $builder );
+	}
+	try {
+		$value = call_user_func( $builder );
+		set_transient( $transient, $value, $ttl );
+		update_option( $transient . '_last', $value, false );
+		return $value;
+	} finally {
+		delete_option( $lock_key );
+	}
+}
+
+function tobpress_build_site_stats() {
+	$posts = (int) wp_count_posts( 'post' )->publish;
 	$first = get_posts(
 		array(
 			'posts_per_page' => 1,
@@ -397,14 +541,64 @@ function tobpress_site_stats() {
 	if ( $first ) {
 		$days = max( 0, (int) floor( ( current_time( 'timestamp' ) - (int) get_post_time( 'U', true, $first[0] ) + ( get_option( 'gmt_offset' ) * HOUR_IN_SECONDS ) ) / DAY_IN_SECONDS ) );
 	}
-	$stats = array(
+	return array(
 		'posts'    => $posts,
-		'words'    => (int) $chars,
+		'words'    => tobpress_total_char_count(),
 		'comments' => (int) wp_count_comments()->approved,
 		'days'     => $days,
 	);
-	set_transient( 'tobpress_site_stats', $stats, HOUR_IN_SECONDS );
-	return $stats;
+}
+
+function tobpress_site_stats() {
+	$stats = tobpress_single_flight_cache( 'tobpress_site_stats', HOUR_IN_SECONDS, 'tobpress_build_site_stats' );
+	return is_array( $stats ) ? $stats : array( 'posts' => 0, 'words' => 0, 'comments' => 0, 'days' => 0 );
+}
+
+/**
+ * Archives page data (year => month => title/url/date rows), built
+ * in batches of 200 posts so a cache miss never loads every post
+ * object at once, and single-flighted so concurrent visitors after
+ * a flush share one rebuild. Covers all published posts (no silent
+ * cap), so headline total and per-year counts agree with the list.
+ *
+ * @return array
+ */
+function tobpress_build_archives_data() {
+	$groups = array();
+	$paged  = 1;
+	do {
+		$posts = get_posts(
+			array(
+				'post_type'              => 'post',
+				'post_status'            => 'publish',
+				'posts_per_page'         => 200,
+				'paged'                  => $paged,
+				'orderby'                => 'date',
+				'order'                  => 'DESC',
+				'ignore_sticky_posts'    => true,
+				'no_found_rows'          => true,
+				'update_post_term_cache' => false,
+				'update_post_meta_cache' => false,
+			)
+		);
+		foreach ( $posts as $post ) {
+			$year  = get_the_date( 'Y', $post );
+			$month = get_the_date( 'm', $post );
+			$groups[ $year ][ $month ][] = array(
+				'title'   => get_the_title( $post ),
+				'url'     => get_permalink( $post ),
+				'date_c'  => get_the_date( 'c', $post ),
+				'date_md' => get_the_date( 'm-d', $post ),
+			);
+		}
+		$paged++;
+	} while ( 200 === count( $posts ) );
+	return $groups;
+}
+
+function tobpress_archives_data() {
+	$groups = tobpress_single_flight_cache( 'tobpress_archives_data', HOUR_IN_SECONDS, 'tobpress_build_archives_data' );
+	return is_array( $groups ) ? $groups : array();
 }
 
 /* ------------------------------------------------------------------

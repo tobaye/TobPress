@@ -4,7 +4,7 @@ Theme URI: https://github.com/tobaye/TobPress
 Author: Mi
 Author URI: https://helyn.eu.org
 Description: A light, modern hybrid WordPress theme for personal blogs. Design tokens live in theme.json; the Customizer only carries blog-specific switches. Light blue-and-white by default, dark-mode ready, zero jQuery.
-Version: 1.2.3
+Version: 1.2.4
 Requires at least: 6.6
 Tested up to: 7.1
 Requires PHP: 8.0
@@ -137,6 +137,15 @@ a {
 .skip-link:focus {
 	top: 0;
 	color: #fff;
+	/* Undo the .screen-reader-text clipping, otherwise the link
+	   stays 1px/clipped and keyboard users cannot see it. */
+	width: auto;
+	height: auto;
+	margin: 0;
+	overflow: visible;
+	clip: auto;
+	clip-path: none;
+	white-space: normal;
 }
 
 :focus-visible {

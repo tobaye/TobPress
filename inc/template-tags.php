@@ -18,7 +18,7 @@ function tobpress_reading_time( $post_id = 0 ) {
 		return 1;
 	}
 	$text = wp_strip_all_tags( $post->post_content );
-	$len  = function_exists( 'mb_strlen' ) ? mb_strlen( $text ) : strlen( $text );
+	$len  = tobpress_strlen( $text );
 	return max( 1, (int) round( $len / 400 ) );
 }
 
@@ -70,7 +70,7 @@ function tobpress_card_thumb( $post_id = 0, $size = 'tobpress-thumb' ) {
 		return;
 	}
 	$title = get_the_title( $post_id );
-	$char  = function_exists( 'mb_substr' ) ? mb_substr( $title, 0, 1 ) : substr( $title, 0, 1 );
+	$char  = tobpress_substr( $title, 0, 1 );
 	echo '<span class="tb-card-img tb-card-placeholder" aria-hidden="true">' . esc_html( $char ) . '</span>';
 }
 
@@ -343,7 +343,7 @@ function tobpress_avatar( $id_or_email, $size, $args = array() ) {
 	}
 	if ( $user && ! tobpress_user_has_gravatar( $user ) ) {
 		$name    = (string) $user->display_name;
-		$initial = function_exists( 'mb_substr' ) ? mb_substr( $name, 0, 1 ) : substr( $name, 0, 1 );
+		$initial = tobpress_substr( $name, 0, 1 );
 		if ( preg_match( '/^[a-z]$/', $initial ) ) {
 			$initial = strtoupper( $initial );
 		}

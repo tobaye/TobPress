@@ -15,7 +15,7 @@ define( 'YEAR_IN_SECONDS', 31536000 );
 define( 'COOKIEPATH', '/' );
 define( 'COOKIE_DOMAIN', '' );
 define( 'COOKIEHASH', 'testhash' );
-define( 'TOBPRESS_VERSION', '1.2.3' );
+define( 'TOBPRESS_VERSION', '1.2.4' );
 
 $GLOBALS['tb_filters'] = array();
 function add_filter( $hook, $cb, $prio = 10, $args = 1 ) { $GLOBALS['tb_filters'][ $hook ][] = $cb; return true; }
@@ -32,7 +32,7 @@ function esc_attr__( $s, $d = null ) { return htmlspecialchars( $s, ENT_QUOTES, 
 function esc_attr_e( $s, $d = null ) { echo esc_attr__( $s, $d ); }
 function esc_html( $s ) { return htmlspecialchars( (string) $s, ENT_QUOTES, 'UTF-8' ); }
 function esc_attr( $s ) { return htmlspecialchars( (string) $s, ENT_QUOTES, 'UTF-8' ); }
-function esc_url( $u ) { return filter_var( trim( (string) $u ), FILTER_SANITIZE_URL ); }
+function esc_url( $u ) { $u = trim( (string) $u ); if ( preg_match( '/^(javascript|data|vbscript):/i', $u ) ) { return ''; } return filter_var( $u, FILTER_SANITIZE_URL ); }
 function esc_url_raw( $u ) { return esc_url( $u ); }
 function esc_textarea( $s ) { return htmlspecialchars( (string) $s, ENT_QUOTES, 'UTF-8' ); }
 function sanitize_text_field( $s ) { return trim( strip_tags( (string) $s ) ); }
@@ -54,7 +54,7 @@ function get_the_ID() { return 0; }
 function get_current_user_id() { return 0; }
 function get_comments( $args = array() ) { return isset( $GLOBALS['tb_comments_result'] ) ? $GLOBALS['tb_comments_result'] : 0; }
 function get_post( $id = null ) { return isset( $GLOBALS['tb_post'] ) ? $GLOBALS['tb_post'] : null; }
-function post_password_required( $post = null ) { return false; }
+function post_password_required( $post = null ) { return ! empty( $GLOBALS['tb_password_required'] ); }
 function get_post_types( $args = array(), $output = 'names' ) { return array( 'post', 'page', 'book' ); }
 function remove_filter( $hook, $cb, $prio = 10 ) { $GLOBALS['tb_removed_filters'][] = $hook . ':' . $cb; return true; }
 function get_template() { return 'tobpress'; }
@@ -65,6 +65,21 @@ function get_theme_mods() { return isset( $GLOBALS['tb_mods'] ) ? $GLOBALS['tb_m
 function get_transient( $k ) { return isset( $GLOBALS['tb_transients'][ $k ] ) ? $GLOBALS['tb_transients'][ $k ] : false; }
 function set_transient( $k, $v, $e = 0 ) { $GLOBALS['tb_transients'][ $k ] = $v; return true; }
 function delete_transient( $k ) { unset( $GLOBALS['tb_transients'][ $k ] ); return true; }
+function add_option( $k, $v, $d = '', $a = 'yes' ) { if ( isset( $GLOBALS['tb_options'][ $k ] ) ) { return false; } $GLOBALS['tb_options'][ $k ] = $v; return true; }
+function get_option( $k, $d = false ) { return isset( $GLOBALS['tb_options'][ $k ] ) ? $GLOBALS['tb_options'][ $k ] : $d; }
+function update_option( $k, $v, $a = null ) { $GLOBALS['tb_options'][ $k ] = $v; return true; }
+function delete_option( $k ) { unset( $GLOBALS['tb_options'][ $k ] ); return true; }
+function wp_cache_delete( $k, $g = '' ) { return true; }
+function wp_rand( $min = 0, $max = 0 ) { return $max; }
+function wp_is_post_revision( $id ) { return false; }
+function wp_is_post_autosave( $id ) { return false; }
+function get_post_type( $id ) { return 'post'; }
+function get_post_field( $f, $id ) { return ''; }
+function current_time( $t ) { return time(); }
+function get_post_time( $f, $gmt, $id ) { return time() - 86400; }
+function wp_count_posts( $t = 'post' ) { return (object) array( 'publish' => 3 ); }
+function wp_count_comments() { return (object) array( 'approved' => 5 ); }
+function get_posts( $args = array() ) { return array(); }
 function current_user_can( $c, $id = 0 ) { return false; }
 function wp_nonce_field( $a, $n = '_wpnonce' ) { return '<input type="hidden" name="' . $n . '" value="nonce">'; }
 function wp_verify_nonce( $n, $a ) { return 'nonce' === $n; }
@@ -93,6 +108,7 @@ function is_wp_error( $t ) { return false; }
 function get_term_meta( $id, $k, $single = false ) { return ''; }
 
 $root = dirname( __DIR__ );
+require $root . '/inc/compat.php';
 require $root . '/inc/category-icons.php';
 require $root . '/inc/customizer.php';
 require $root . '/inc/shortcodes.php';
@@ -130,8 +146,14 @@ $wl = tobpress_settings_whitelist();
 check( 'whitelist: known keys present', isset( $wl['tobpress_primary_color'], $wl['tobpress_dark_default'], $wl['tobpress_related_count'], $wl['tobpress_reward_wx'], $wl['tobpress_copyright_text'], $wl['tobpress_show_comment_ua'] ) );
 check( 'whitelist: no nav/widget keys', ! isset( $wl['nav_menu_locations'], $wl['sidebars_widgets'] ) );
 if ( function_exists( 'tobpress_sanitize_import_value' ) ) {
-	check( 'import: dark_default XSS payload rejected to system', 'system' === tobpress_sanitize_import_value( 'tobpress_dark_default', '</script><script>alert(1)</script>' ) );
-	check( 'import: related_count clamped to 6', 6 === tobpress_sanitize_import_value( 'tobpress_related_count', 999 ) );
+	check( 'import: dark_default XSS payload rejected, not defaulted', null === tobpress_sanitize_import_value( 'tobpress_dark_default', '</script><script>alert(1)</script>' ) );
+	check( 'import: related_count 999 rejected, not clamped', null === tobpress_sanitize_import_value( 'tobpress_related_count', 999 ) );
+	check( 'import: related_count 6 accepted', 6 === tobpress_sanitize_import_value( 'tobpress_related_count', 6 ) );
+	check( 'import: invalid layout rejected, not defaulted', null === tobpress_sanitize_import_value( 'tobpress_layout', 'wide' ) );
+	check( 'import: valid layout accepted', 'no-sidebar' === tobpress_sanitize_import_value( 'tobpress_layout', 'no-sidebar' ) );
+	check( 'import: invalid bool rejected', null === tobpress_sanitize_import_value( 'tobpress_seo_enable', 'maybe' ) );
+	check( 'import: bool string false accepted as false', false === tobpress_sanitize_import_value( 'tobpress_seo_enable', 'false' ) );
+	check( 'import: invalid URL rejected', null === tobpress_sanitize_import_value( 'tobpress_notice_url', 'javascript:alert(1)' ) || '' === tobpress_sanitize_import_value( 'tobpress_notice_url', 'javascript:alert(1)' ) );
 	check( 'import: bad hex color rejected', null === tobpress_sanitize_import_value( 'tobpress_primary_color', 'red;}</style><script>' ) || '' === tobpress_sanitize_import_value( 'tobpress_primary_color', 'red;}</style><script>' ) );
 	check( 'import: unknown key rejected', null === tobpress_sanitize_import_value( 'evil_key', 'x' ) );
 }
@@ -216,6 +238,7 @@ check( 'ip: cidr v6 match', tobpress_ip_in_cidr( '2606:4700::1', '2606:4700::/32
 /* 1.2.3-4/5. View dedupe + password failure lockout share IP logic. */
 tb_set_server( '203.0.113.20' );
 $GLOBALS['tb_transients'] = array();
+$GLOBALS['tb_options'] = array();
 check( 'view: first beacon counts', true === tobpress_view_rate_limit_ok( 7 ) );
 check( 'view: repeat beacon deduped', false === tobpress_view_rate_limit_ok( 7 ) );
 check( 'view: other post still counts', true === tobpress_view_rate_limit_ok( 8 ) );
@@ -228,23 +251,62 @@ check( 'pass: locked at 5 failures', 5 === $n && tobpress_pass_locked( $n ) && !
 
 /* 1.2.3-6. Updater parsing + source rename target. */
 $rel = tobpress_parse_release( array(
-	'tag_name' => 'v1.2.3',
+	'tag_name' => 'v1.2.4',
 	'html_url' => 'https://example.com/r',
 	'zipball_url' => 'https://example.com/zipball',
 	'assets' => array(
 		array( 'name' => 'other.zip', 'browser_download_url' => 'https://example.com/other.zip' ),
-		array( 'name' => 'tobpress-1.2.3.zip', 'browser_download_url' => 'https://example.com/tobpress-1.2.3.zip' ),
+		array( 'name' => 'tobpress-1.2.4.zip', 'browser_download_url' => 'https://example.com/tobpress-1.2.4.zip' ),
 	),
 ) );
-check( 'updater: picks theme zip asset, ignores unrelated zip', 'https://example.com/tobpress-1.2.3.zip' === $rel['package'] && '1.2.3' === $rel['version'] );
-$rel2 = tobpress_parse_release( array( 'tag_name' => 'v1.2.3', 'zipball_url' => 'https://example.com/zipball', 'assets' => array( array( 'name' => 'evil.zip', 'browser_download_url' => 'https://example.com/evil.zip' ) ) ) );
-check( 'updater: unrelated zip falls back to zipball', 'https://example.com/zipball' === $rel2['package'] );
+check( 'updater: picks theme zip asset, ignores unrelated zip', 'https://example.com/tobpress-1.2.4.zip' === $rel['package'] && '1.2.4' === $rel['version'] );
+$rel2 = tobpress_parse_release( array( 'tag_name' => 'v1.2.4', 'zipball_url' => 'https://example.com/zipball', 'assets' => array( array( 'name' => 'evil.zip', 'browser_download_url' => 'https://example.com/evil.zip' ) ) ) );
+check( 'updater: no theme zip, no zipball fallback', '' === $rel2['package'] && '1.2.4' === $rel2['version'] );
 check( 'updater: zipball dir renamed to slug', '/tmp/up/tobpress' === tobpress_update_source_target( '/tmp/up/tobaye-TobPress-abc123', '/tmp/up', 'tobpress' ) );
 check( 'updater: correct dir left alone', '' === tobpress_update_source_target( '/tmp/up/tobpress', '/tmp/up', 'tobpress' ) );
 $tr = (object) array( 'checked' => array( 'tobpress' => '1.2.2' ), 'response' => array(), 'no_update' => array() );
-$GLOBALS['tb_transients']['tobpress_latest_release'] = array( 'version' => '1.2.4', 'package' => 'https://example.com/t.zip', 'url' => 'https://example.com/r' );
+$GLOBALS['tb_transients']['tobpress_latest_release'] = array( 'version' => '1.2.5', 'package' => 'https://example.com/t.zip', 'url' => 'https://example.com/r' );
 $tr = tobpress_check_update( $tr );
 check( 'updater: response carries requires/requires_php', '6.6' === $tr->response['tobpress']['requires'] && '8.0' === $tr->response['tobpress']['requires_php'] );
+
+
+/* 1.2.4-1. Password-protected manual excerpt must not leak hidden. */
+$GLOBALS['tb_password_required'] = true;
+$protected = tobpress_generate_excerpt( 'public intro [tobpress_pass pwd="pw999"]gated words[/tobpress_pass] outro', $leak_post );
+check( 'excerpt: protected manual excerpt stripped', false === strpos( $protected, 'gated' ) && false === strpos( $protected, 'pw999' ) && false !== strpos( $protected, 'public intro' ) );
+$GLOBALS['tb_password_required'] = false;
+
+/* 1.2.4-2. mbstring-free helpers. */
+check( 'compat: strlen counts CJK chars', 5 === tobpress_strlen( '中文abc' ) );
+check( 'compat: strtolower folds ASCII', 'abc中文' === tobpress_strtolower( 'ABC中文' ) );
+check( 'compat: strpos finds keyword', false !== tobpress_strpos( tobpress_strtolower( 'Tech 技术' ), tobpress_strtolower( 'TECH' ) ) );
+$cat = tobpress_cat_defaults( (object) array( 'name' => '技术分享', 'slug' => 'tech', 'term_id' => 3 ) );
+check( 'compat: category defaults resolve', isset( $cat['icon'], $cat['color'] ) );
+$direct_mb = array();
+foreach ( glob( $root . '/inc/*.php' ) as $f ) {
+	if ( 'compat.php' === basename( $f ) ) { continue; }
+	if ( preg_match( '/(?<![a-z_])mb_(strtolower|strpos|strlen|substr)\s*\(/', file_get_contents( $f ) ) ) { $direct_mb[] = basename( $f ); }
+}
+check( 'compat: no direct mb_* calls outside compat.php', array() === $direct_mb );
+
+/* 1.2.4-3. Atomic claim dedupe. */
+$GLOBALS['tb_options'] = array();
+check( 'claim: first caller wins', true === tobpress_atomic_claim( 'tobpress_rl_test', 3600 ) );
+check( 'claim: concurrent caller loses', false === tobpress_atomic_claim( 'tobpress_rl_test', 3600 ) );
+$GLOBALS['tb_options']['tobpress_rl_test'] = time() - 10;
+check( 'claim: expired claim can be retaken', true === tobpress_atomic_claim( 'tobpress_rl_test', 3600 ) );
+check( 'claim: fresh claim not stolen', false === tobpress_atomic_claim( 'tobpress_rl_test', 3600 ) );
+
+/* 1.2.4-A1. Visible char count strips hidden/shortcodes/tags. */
+check( 'chars: hidden body excluded', 5 === tobpress_visible_char_count( '<p>公开文</p>[tobpress_login]会员秘密[/tobpress_login]ab' ) );
+
+/* 1.2.4-4/5/A5/A6. CSS/JS static regressions. */
+$css_src = file_get_contents( $root . '/style.css' );
+check( 'css: skip-link focus unclips', false !== strpos( $css_src, '.skip-link:focus' ) && false !== strpos( $css_src, 'clip: auto' ) );
+$js_src = file_get_contents( $root . '/assets/js/tobpress.js' );
+check( 'js: comment like rolls back on failure', false !== strpos( $js_src, 'var rollback' ) && false !== strpos( $js_src, '.catch(rollback)' ) );
+check( 'js: drawer close timer cancelled on reopen', false !== strpos( $js_src, 'clearTimeout(closeTimer)' ) );
+check( 'js: image error reveals thumbnail', false !== strpos( $js_src, "addEventListener('error', mark)" ) );
 
 echo $fail ? "\n$fail failure(s)\n" : "\nAll tests passed\n";
 exit( $fail ? 1 : 0 );

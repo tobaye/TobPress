@@ -140,6 +140,7 @@
 	var scrim = document.getElementById('tb-scrim');
 	if (menuToggle && mobileMenu && scrim) {
 		var menuOpen = false;
+		var closeTimer = null;
 		var supportsInert = 'inert' in HTMLElement.prototype;
 		var backgroundEls = document.querySelectorAll(
 			'.tb-header, body > .tb-wrap, .tb-footer, .tb-tabbar, .tb-notice, #tb-to-top'
@@ -164,6 +165,12 @@
 		};
 
 		function openMenu() {
+			// Cancel a pending close-hide, or reopening quickly
+			// would let the old timer hide the reopened drawer.
+			if (closeTimer !== null) {
+				window.clearTimeout(closeTimer);
+				closeTimer = null;
+			}
 			menuOpen = true;
 			mobileMenu.removeAttribute('hidden');
 			scrim.removeAttribute('hidden');
@@ -193,9 +200,12 @@
 			// Release the background before returning focus to the toggle,
 			// which lives inside the (previously inert) header.
 			setBackgroundInert(false);
-			window.setTimeout(function () {
-				mobileMenu.setAttribute('hidden', '');
-				scrim.setAttribute('hidden', '');
+			closeTimer = window.setTimeout(function () {
+				closeTimer = null;
+				if (!menuOpen) {
+					mobileMenu.setAttribute('hidden', '');
+					scrim.setAttribute('hidden', '');
+				}
 			}, 260);
 			menuToggle.focus();
 		}
@@ -732,9 +742,10 @@
 		if (!btn || !window.tobpressData) {
 			return;
 		}
-		if (btn.classList.contains('is-liked')) {
+		if (btn.classList.contains('is-liked') || btn.dataset.tbPending) {
 			return;
 		}
+		btn.dataset.tbPending = '1';
 		var body = new URLSearchParams();
 		body.set('action', 'tobpress_like');
 		body.set('post_id', btn.getAttribute('data-like'));
@@ -749,6 +760,7 @@
 				return res.json();
 			})
 			.then(function (data) {
+				delete btn.dataset.tbPending;
 				if (!data || !data.success) {
 					return;
 				}
@@ -763,7 +775,9 @@
 					count.textContent = data.data.formatted;
 				}
 			})
-			.catch(function () {});
+			.catch(function () {
+				delete btn.dataset.tbPending;
+			});
 	});
 
 	/* ---------------- Search shortcut (Ctrl/Cmd + K) ---------------- */
@@ -876,6 +890,15 @@
 		if (svg) {
 			svg.setAttribute('fill', 'currentColor');
 		}
+		var rollback = function () {
+			// Failed request: undo the optimistic state so the
+			// button is not stuck liked and can be retried.
+			btn.classList.remove('is-liked');
+			btn.setAttribute('aria-pressed', 'false');
+			if (svg) {
+				svg.setAttribute('fill', 'none');
+			}
+		};
 		var body = new URLSearchParams();
 		body.set('action', 'tobpress_comment_like');
 		body.set('comment_id', btn.getAttribute('data-comment-id'));
@@ -895,9 +918,11 @@
 					if (count) {
 						count.textContent = data.data.count;
 					}
+				} else {
+					rollback();
 				}
 			})
-			.catch(function () {});
+			.catch(rollback);
 	});
 
 	/* ---------------- Image fade-in (blur-up style) ---------------- */
@@ -907,8 +932,13 @@
 		};
 		if (img.complete && img.naturalWidth > 0) {
 			mark();
+		} else if (img.complete) {
+			// Already finished and failed (broken src): reveal
+			// anyway instead of staying transparent forever.
+			mark();
 		} else {
 			img.addEventListener('load', mark);
+			img.addEventListener('error', mark);
 		}
 	});
 })();

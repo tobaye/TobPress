@@ -184,7 +184,11 @@ function tobpress_generate_excerpt( $text, $post = null ) {
 		$post = get_post();
 	}
 	if ( $post && function_exists( 'post_password_required' ) && post_password_required( $post ) ) {
-		return $text;
+		// A password-protected post's manual excerpt is still shown
+		// publicly (cards, REST, RSS), so it goes through the same
+		// hidden-block stripping; returning it raw would leak gated
+		// text and shortcode passwords.
+		return tobpress_strip_hidden_content( (string) $text );
 	}
 	if ( '' !== trim( (string) $text ) ) {
 		return tobpress_strip_hidden_content( (string) $text );

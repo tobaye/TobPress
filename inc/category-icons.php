@@ -117,10 +117,10 @@ function tobpress_cat_palette() {
  * @return array{icon:string,color:string}
  */
 function tobpress_cat_defaults( $term ) {
-	$haystack = mb_strtolower( $term->name . ' ' . $term->slug );
+	$haystack = tobpress_strtolower( $term->name . ' ' . $term->slug );
 	foreach ( tobpress_cat_default_rules() as $rule ) {
 		foreach ( $rule[0] as $keyword ) {
-			if ( '' !== $keyword && false !== mb_strpos( $haystack, mb_strtolower( $keyword ) ) ) {
+			if ( '' !== $keyword && false !== tobpress_strpos( $haystack, tobpress_strtolower( $keyword ) ) ) {
 				return array(
 					'icon'  => $rule[1],
 					'color' => $rule[2],

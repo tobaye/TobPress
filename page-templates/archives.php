@@ -10,39 +10,10 @@
 
 get_header();
 
-// Grouped archive data (year => month => title/url/date rows) is cached
-// for an hour and flushed whenever a post changes, so this page never
-// loads every post object per visit. The list covers all published
-// posts (no silent cap), so the headline total and the per-year counts
-// always agree with what is listed.
-$tobpress_groups = get_transient( 'tobpress_archives_data' );
-if ( false === $tobpress_groups || ! is_array( $tobpress_groups ) ) {
-	$tobpress_posts  = get_posts(
-		array(
-			'post_type'           => 'post',
-			'post_status'         => 'publish',
-			'posts_per_page'      => -1,
-			'orderby'             => 'date',
-			'order'               => 'DESC',
-			'ignore_sticky_posts' => true,
-			'no_found_rows'       => true,
-			'update_post_term_cache' => false,
-			'update_post_meta_cache' => false,
-		)
-	);
-	$tobpress_groups = array();
-	foreach ( $tobpress_posts as $tobpress_p ) {
-		$tobpress_y = get_the_date( 'Y', $tobpress_p );
-		$tobpress_m = get_the_date( 'm', $tobpress_p );
-		$tobpress_groups[ $tobpress_y ][ $tobpress_m ][] = array(
-			'title'   => get_the_title( $tobpress_p ),
-			'url'     => get_permalink( $tobpress_p ),
-			'date_c'  => get_the_date( 'c', $tobpress_p ),
-			'date_md' => get_the_date( 'm-d', $tobpress_p ),
-		);
-	}
-	set_transient( 'tobpress_archives_data', $tobpress_groups, HOUR_IN_SECONDS );
-}
+// Grouped archive data (year => month => rows) comes from
+// tobpress_archives_data(): batched build, single-flight cache,
+// flushed whenever a post changes.
+$tobpress_groups = tobpress_archives_data();
 $tobpress_total = (int) wp_count_posts( 'post' )->publish;
 ?>
 <div class="tb-wrap">

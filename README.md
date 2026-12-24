@@ -2,10 +2,10 @@
 
 一套为个人博客而写的现代 WordPress 主题：混合（Hybrid）架构、设计令牌驱动、零 jQuery、深色模式、长文阅读体验优先。默认配色为清新蓝白（主色 `#1f6fd0`，对白字对比度 4.95:1，达 WCAG AA）。
 
-- 版本：1.2.3
+- 版本：1.2.4
 - 要求：WordPress 6.6+、PHP 8.0+（开发与实测环境为 WP 7.1 / PHP 8.3）
 - 许可证：GPL-2.0-or-later（见 `LICENSE`）
-- 更新：`Update URI: https://github.com/tobaye/TobPress`，自托管发布，不会被 WordPress.org 同名主题覆盖更新；主题内置 GitHub Release 更新检查（`inc/updater.php`，成功缓存 12 小时、失败缓存 1 小时；只认 `tobpress*.zip` 资产，无资产时回退源码 zipball 并在升级时把目录改名为主题 slug），后台「外观 → 主题」会提示新版并可一键更新。
+- 更新：`Update URI: https://github.com/tobaye/TobPress`，自托管发布，不会被 WordPress.org 同名主题覆盖更新；主题内置 GitHub Release 更新检查（`inc/updater.php`，成功缓存 12 小时、失败缓存 1 小时；只认 `tobpress*.zip` 资产，无资产时不回退源码包（避免把 tests/CI 文件装进主题），后台会提示并链接到 Release 页手动下载；手动上传源码包时升级流程会自动改名目录并剥除 dev 文件），后台「外观 → 主题」会提示新版并可一键更新。
 
 ## 架构分工
 
@@ -21,7 +21,7 @@
 
 ## 功能清单
 
-### 已实现（截至 v1.2.3）
+### 已实现（截至 v1.2.4）
 
 - [x] theme.json v3 令牌体系 + 编辑器样式 / Style Book 兼容
 - [x] 深色模式三态 + 无闪烁初始化（`localStorage` 键 `tobpress-theme`)
@@ -104,7 +104,7 @@ tobpress/
 ├── index.php / single.php / page.php / archive.php / search.php / 404.php / comments.php
 ├── template-parts/      content-card.php, content-none.php
 ├── page-templates/      links.php（友情链接）, archives.php（文章归档）, shuoshuo.php（说说时间线）
-├── inc/                 template-tags / category-icons / customizer / widgets / seo / shortcodes / tools / stats / updater
+├── inc/                 compat / template-tags / category-icons / customizer / widgets / seo / shortcodes / tools / stats / updater
 ├── assets/js/tobpress.js
 ├── assets/css/editor-style.css
 ├── assets/vendor/prism/ Prism 1.29.0 精简打包 + 变量化配色

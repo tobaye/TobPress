@@ -92,7 +92,7 @@ $tobpress_card_style  = (string) get_theme_mod( 'tobpress_card_style', 'list' );
 										);
 										?>
 									<?php else : ?>
-										<span class="tb-slide-placeholder" aria-hidden="true"><?php echo esc_html( function_exists( 'mb_substr' ) ? mb_substr( get_the_title( $tobpress_slide ), 0, 1 ) : substr( get_the_title( $tobpress_slide ), 0, 1 ) ); ?></span>
+										<span class="tb-slide-placeholder" aria-hidden="true"><?php echo esc_html( tobpress_substr( get_the_title( $tobpress_slide ), 0, 1 ) ); ?></span>
 									<?php endif; ?>
 									<div class="tb-slide-body">
 										<h2 class="tb-slide-title"><a href="<?php echo esc_url( get_permalink( $tobpress_slide ) ); ?>"><?php echo esc_html( get_the_title( $tobpress_slide ) ); ?></a></h2>

@@ -86,34 +86,54 @@ function tobpress_sanitize_import_value( $key, $value ) {
 	}
 	$callback = $whitelist[ $key ];
 
+	// Import is strict: an invalid value is rejected (null, skipped
+	// and reported by the importer), never silently replaced with a
+	// default the file did not ask for. The Customizer sanitize
+	// callbacks fall back to defaults, which is right for its own
+	// controls but wrong for a file import.
 	if ( 'tobpress_sanitize_bool' === $callback ) {
-		// JSON booleans arrive as bools, but hand-edited files may
-		// carry strings; (bool) 'false' would wrongly become true.
+		if ( is_bool( $value ) ) {
+			return $value;
+		}
+		if ( is_int( $value ) && ( 0 === $value || 1 === $value ) ) {
+			return (bool) $value;
+		}
 		if ( is_string( $value ) ) {
 			$lower = strtolower( trim( $value ) );
 			if ( in_array( $lower, array( '1', 'true', 'yes', 'on' ), true ) ) {
-				$value = true;
-			} elseif ( in_array( $lower, array( '0', 'false', 'no', 'off', '' ), true ) ) {
-				$value = false;
+				return true;
+			}
+			if ( in_array( $lower, array( '0', 'false', 'no', 'off', '' ), true ) ) {
+				return false;
 			}
 		}
-		return function_exists( $callback ) ? (bool) call_user_func( $callback, $value ) : (bool) $value;
+		return null;
 	}
 
 	if ( 'tobpress_sanitize_related_count' === $callback ) {
-		return tobpress_sanitize_related_count( $value );
+		if ( is_int( $value ) || ( is_string( $value ) && preg_match( '/^-?\d+$/', trim( $value ) ) ) ) {
+			$count = (int) $value;
+			return ( $count >= 0 && $count <= 6 ) ? $count : null;
+		}
+		return null;
+	}
+
+	$enums = array(
+		'tobpress_sanitize_layout'     => array( 'sidebar-right', 'no-sidebar' ),
+		'tobpress_sanitize_dark'       => array( 'system', 'light', 'dark' ),
+		'tobpress_sanitize_card_style' => array( 'list', 'card' ),
+	);
+	if ( isset( $enums[ $callback ] ) ) {
+		return in_array( $value, $enums[ $callback ], true ) ? $value : null;
 	}
 
 	// Remaining callbacks all take a string.
+	if ( ! is_string( $value ) && ! is_numeric( $value ) ) {
+		return null;
+	}
 	$value = (string) $value;
 	if ( function_exists( $callback ) ) {
 		$sanitized = call_user_func( $callback, $value );
-	} elseif ( 'tobpress_sanitize_layout' === $callback ) {
-		$sanitized = in_array( $value, array( 'sidebar-right', 'no-sidebar' ), true ) ? $value : 'sidebar-right';
-	} elseif ( 'tobpress_sanitize_dark' === $callback ) {
-		$sanitized = in_array( $value, array( 'system', 'light', 'dark' ), true ) ? $value : 'system';
-	} elseif ( 'tobpress_sanitize_card_style' === $callback ) {
-		$sanitized = in_array( $value, array( 'list', 'card' ), true ) ? $value : 'list';
 	} else {
 		// Core sanitizers are always present in WordPress; this is
 		// only a defensive fallback.
@@ -121,6 +141,10 @@ function tobpress_sanitize_import_value( $key, $value ) {
 	}
 
 	if ( 'sanitize_hex_color' === $callback && ( null === $sanitized || '' === $sanitized ) ) {
+		return null;
+	}
+	if ( 'esc_url_raw' === $callback && '' !== trim( $value ) && '' === $sanitized ) {
+		// A non-empty value that sanitizes to nothing was not a URL.
 		return null;
 	}
 	return $sanitized;
@@ -182,7 +206,8 @@ function tobpress_tools_import() {
 	}
 	check_admin_referer( 'tobpress_import' );
 
-	$count = 0;
+	$count   = 0;
+	$skipped = 0;
 	$raw   = isset( $_POST['tobpress_import_json'] ) ? wp_unslash( $_POST['tobpress_import_json'] ) : ''; // phpcs:ignore WordPress.Security.ValidatedSanitizedInput -- JSON payload, decoded and type-checked below.
 	$data  = json_decode( (string) $raw, true );
 	if ( is_array( $data ) && isset( $data['mods'] ) && is_array( $data['mods'] ) ) {
@@ -194,6 +219,9 @@ function tobpress_tools_import() {
 			// values come back null and are skipped, never written.
 			$sanitized = tobpress_sanitize_import_value( $key, $value );
 			if ( null === $sanitized ) {
+				// Unknown key or invalid value: skipped, never
+				// written as a default, and reported below.
+				$skipped++;
 				continue;
 			}
 			set_theme_mod( $key, $sanitized );
@@ -207,6 +235,7 @@ function tobpress_tools_import() {
 				'page'            => 'tobpress-tools',
 				'tobpress_notice' => $count > 0 ? 'imported' : 'failed',
 				'count'           => $count,
+				'skipped'         => $skipped,
 			),
 			admin_url( 'tools.php' )
 		)
