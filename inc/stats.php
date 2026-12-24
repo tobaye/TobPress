@@ -572,7 +572,7 @@ function tobpress_build_archives_data() {
 			array(
 				'post_type'              => 'post',
 				'post_status'            => 'publish',
-				'posts_per_page'         => 200,
+				'posts_per_page'         => 100,
 				'paged'                  => $paged,
 				'orderby'                => 'date',
 				'order'                  => 'DESC',
@@ -594,7 +594,7 @@ function tobpress_build_archives_data() {
 		}
 		$post_count = count( $posts );
 		$paged++;
-	} while ( 200 === $post_count );
+	} while ( 100 === $post_count );
 	return $groups;
 }
 
