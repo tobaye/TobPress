@@ -3,30 +3,44 @@
  * Template Name: 文章归档 (Archives)
  * Template Post Type: page
  *
- * All published posts grouped by year and month, with counts.
+ * Published posts (500 most recent) grouped by year and month, with counts.
  *
  * @package TobPress
  */
 
 get_header();
 
-$tobpress_posts = get_posts(
-	array(
-		'post_type'      => 'post',
-		'post_status'    => 'publish',
-		'posts_per_page' => -1,
-		'orderby'        => 'date',
-		'order'          => 'DESC',
-		'no_found_rows'  => true,
-	)
-);
-
-$tobpress_groups = array();
-foreach ( $tobpress_posts as $tobpress_p ) {
-	$tobpress_y = get_the_date( 'Y', $tobpress_p );
-	$tobpress_m = get_the_date( 'm', $tobpress_p );
-	$tobpress_groups[ $tobpress_y ][ $tobpress_m ][] = $tobpress_p;
+// Grouped archive data (year => month => title/url/date rows) is cached
+// for an hour and flushed whenever a post changes, so this page never
+// loads every post object per visit. The list is capped at the 500 most
+// recent posts; the headline total below still counts all of them.
+$tobpress_groups = get_transient( 'tobpress_archives_data' );
+if ( false === $tobpress_groups || ! is_array( $tobpress_groups ) ) {
+	$tobpress_posts  = get_posts(
+		array(
+			'post_type'           => 'post',
+			'post_status'         => 'publish',
+			'posts_per_page'      => 500,
+			'orderby'             => 'date',
+			'order'               => 'DESC',
+			'ignore_sticky_posts' => true,
+			'no_found_rows'       => true,
+		)
+	);
+	$tobpress_groups = array();
+	foreach ( $tobpress_posts as $tobpress_p ) {
+		$tobpress_y = get_the_date( 'Y', $tobpress_p );
+		$tobpress_m = get_the_date( 'm', $tobpress_p );
+		$tobpress_groups[ $tobpress_y ][ $tobpress_m ][] = array(
+			'title'   => get_the_title( $tobpress_p ),
+			'url'     => get_permalink( $tobpress_p ),
+			'date_c'  => get_the_date( 'c', $tobpress_p ),
+			'date_md' => get_the_date( 'm-d', $tobpress_p ),
+		);
+	}
+	set_transient( 'tobpress_archives_data', $tobpress_groups, HOUR_IN_SECONDS );
 }
+$tobpress_total = (int) wp_count_posts( 'post' )->publish;
 ?>
 <div class="tb-wrap">
 	<div class="tb-layout">
@@ -44,7 +58,7 @@ foreach ( $tobpress_posts as $tobpress_p ) {
 							printf(
 								/* translators: %s: total number of published posts. */
 								esc_html__( '%s posts in total', 'tobpress' ),
-								esc_html( number_format_i18n( count( $tobpress_posts ) ) )
+								esc_html( number_format_i18n( $tobpress_total ) )
 							);
 							?>
 						</p>
@@ -82,10 +96,10 @@ foreach ( $tobpress_posts as $tobpress_p ) {
 								?>
 							</h3>
 							<ul class="tb-archive-list">
-								<?php foreach ( $tobpress_list as $tobpress_p ) : ?>
+								<?php foreach ( $tobpress_list as $tobpress_item ) : ?>
 									<li>
-										<time datetime="<?php echo esc_attr( get_the_date( 'c', $tobpress_p ) ); ?>"><?php echo esc_html( get_the_date( 'm-d', $tobpress_p ) ); ?></time>
-										<a href="<?php echo esc_url( get_permalink( $tobpress_p ) ); ?>"><?php echo esc_html( get_the_title( $tobpress_p ) ); ?></a>
+										<time datetime="<?php echo esc_attr( $tobpress_item['date_c'] ); ?>"><?php echo esc_html( $tobpress_item['date_md'] ); ?></time>
+										<a href="<?php echo esc_url( $tobpress_item['url'] ); ?>"><?php echo esc_html( $tobpress_item['title'] ); ?></a>
 									</li>
 								<?php endforeach; ?>
 							</ul>

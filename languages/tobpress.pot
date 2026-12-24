@@ -1,0 +1,798 @@
+# TobPress translation template.
+msgid ""
+msgstr ""
+"Project-Id-Version: TobPress 1.2.1\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"X-Domain: tobpress\n"
+
+#: comments.php
+msgid "%1$s 于 %2$s"
+msgstr ""
+
+#: page-templates/archives.php
+msgid "%s posts in total"
+msgstr ""
+
+#: inc/template-tags.php
+msgid "%s 条评论"
+msgstr ""
+
+#: inc/template-tags.php
+msgid "%s前"
+msgstr ""
+
+#: page-templates/archives.php
+msgid "(%s posts)"
+msgstr ""
+
+#: inc/tools.php
+msgid "Download every TobPress Customizer setting (theme mods) as a JSON file. Nav menus, widgets and site content are not included — those belong to WordPress itself, not the theme."
+msgstr ""
+
+#: inc/tools.php
+msgid "Download settings JSON"
+msgstr ""
+
+#: inc/tools.php
+msgid "Export"
+msgstr ""
+
+#: inc/tools.php
+msgid "Import"
+msgstr ""
+
+#: inc/tools.php
+msgid "Import complete: %s setting(s) restored."
+msgstr ""
+
+#: inc/tools.php
+msgid "Import failed: the pasted content is not a valid TobPress settings JSON."
+msgstr ""
+
+#: inc/tools.php
+msgid "Import settings"
+msgstr ""
+
+#: inc/tools.php
+msgid "Paste a previously exported TobPress settings JSON below. Existing settings with the same keys will be overwritten; settings not present in the file are left untouched."
+msgstr ""
+
+#: inc/template-tags.php
+msgid "QQ"
+msgstr ""
+
+#: inc/seo.php
+msgid "SEO 描述"
+msgstr ""
+
+#: inc/tools.php
+msgid "Settings JSON"
+msgstr ""
+
+#: inc/tools.php
+msgid "TobPress Settings"
+msgstr ""
+
+#: inc/tools.php
+msgid "TobPress Settings Migration"
+msgstr ""
+
+#: inc/customizer.php
+msgid "TobPress 设置"
+msgstr ""
+
+#: inc/seo.php
+msgid "TobPress：SEO 描述"
+msgstr ""
+
+#: inc/widgets.php
+msgid "TobPress：关于本站"
+msgstr ""
+
+#: inc/widgets.php
+msgid "TobPress：最新评论"
+msgstr ""
+
+#: inc/widgets.php
+msgid "TobPress：标签云"
+msgstr ""
+
+#: inc/widgets.php
+msgid "TobPress：热门文章"
+msgstr ""
+
+#: inc/widgets.php
+msgid "TobPress：站点数据"
+msgstr ""
+
+#: inc/widgets.php
+msgid "TobPress：读者墙"
+msgstr ""
+
+#: inc/widgets.php
+msgid "TobPress：随机文章"
+msgstr ""
+
+#: inc/tools.php
+msgid "You do not have permission to access this page."
+msgstr ""
+
+#: single.php
+msgid "← 上一篇"
+msgstr ""
+
+#: archive.php index.php page-templates/shuoshuo.php search.php
+msgid "← 更新"
+msgstr ""
+
+#: comments.php
+msgid "← 较早的评论"
+msgstr ""
+
+#: search.php
+msgid "「%s」的搜索结果"
+msgstr ""
+
+#: index.php
+msgid "上一张"
+msgstr ""
+
+#: index.php
+msgid "下一张"
+msgstr ""
+
+#: single.php
+msgid "下一篇 →"
+msgstr ""
+
+#: inc/shortcodes.php
+msgid "下载"
+msgstr ""
+
+#: header.php
+msgid "主导航"
+msgstr ""
+
+#: inc/customizer.php
+msgid "主色调"
+msgstr ""
+
+#: functions.php
+msgid "主菜单"
+msgstr ""
+
+#: functions.php
+msgid "主边栏"
+msgstr ""
+
+#: inc/category-icons.php
+msgid "主题会在导航、首页分类条、文章卡片等处显示这个彩色小图标。"
+msgstr ""
+
+#: inc/customizer.php
+msgid "主题链接（页脚）"
+msgstr ""
+
+#: inc/widgets.php
+msgid "介绍文字："
+msgstr ""
+
+#: 404.php
+msgid "你要找的页面不存在，或者已经被移动。"
+msgstr ""
+
+#: inc/customizer.php
+msgid "全宽内容（无边栏）"
+msgstr ""
+
+#: single.php
+msgid "全部文章"
+msgstr ""
+
+#: header.php
+msgid "公告"
+msgstr ""
+
+#: comments.php
+msgid "共 %s 条评论"
+msgstr ""
+
+#: single.php
+msgid "共 %s 篇文章"
+msgstr ""
+
+#: functions.php single.php
+msgid "关闭"
+msgstr ""
+
+#: header.php
+msgid "关闭公告"
+msgstr ""
+
+#: functions.php
+msgid "关闭菜单"
+msgstr ""
+
+#: inc/customizer.php
+msgid "内容 + 右边栏"
+msgstr ""
+
+#: inc/template-tags.php
+msgid "分享本文"
+msgstr ""
+
+#: inc/template-tags.php
+msgid "分享："
+msgstr ""
+
+#: inc/category-icons.php
+msgid "分类图标（TobPress）"
+msgstr ""
+
+#: inc/category-icons.php
+msgid "分类颜色（TobPress）"
+msgstr ""
+
+#: header.php
+msgid "切换深色模式"
+msgstr ""
+
+#: functions.php
+msgid "切换深色模式（当前：浅色）"
+msgstr ""
+
+#: functions.php
+msgid "切换深色模式（当前：深色）"
+msgstr ""
+
+#: functions.php
+msgid "切换深色模式（当前：跟随系统）"
+msgstr ""
+
+#: inc/category-icons.php
+msgid "十六进制颜色，如 #ff8a3d；留空则按分类名自动配色。"
+msgstr ""
+
+#: inc/category-icons.php
+msgid "十六进制颜色；留空则按分类名自动配色。右侧为当前生效效果。"
+msgstr ""
+
+#: comments.php
+msgid "博主"
+msgstr ""
+
+#: inc/customizer.php
+msgid "博客布局"
+msgstr ""
+
+#: inc/customizer.php
+msgid "卡片网格"
+msgstr ""
+
+#: comments.php
+msgid "发表评论"
+msgstr ""
+
+#: inc/customizer.php
+msgid "启用内置 SEO 输出"
+msgstr ""
+
+#: footer.php
+msgid "回到顶部"
+msgstr ""
+
+#: functions.php
+msgid "图片预览"
+msgstr ""
+
+#: inc/customizer.php
+msgid "在评论者名字旁显示其浏览器与操作系统（如 Chrome · Windows）。介意隐私可关闭。"
+msgstr ""
+
+#: inc/customizer.php
+msgid "在首页显示欢迎条"
+msgstr ""
+
+#: inc/customizer.php
+msgid "在首页显示精选轮播"
+msgstr ""
+
+#: inc/customizer.php
+msgid "备案号文字（页脚）"
+msgstr ""
+
+#: inc/customizer.php
+msgid "备案查询链接"
+msgstr ""
+
+#: functions.php
+msgid "复制"
+msgstr ""
+
+#: functions.php
+msgid "复制失败，请手动复制浏览器地址栏链接到微信分享。"
+msgstr ""
+
+#: inc/template-tags.php
+msgid "复制链接"
+msgstr ""
+
+#: inc/widgets.php
+msgid "头像数量："
+msgstr ""
+
+#: single.php
+msgid "如果这篇文章对你有帮助，欢迎打赏支持。"
+msgstr ""
+
+#: inc/shortcodes.php
+msgid "密码不正确，请重试。"
+msgstr ""
+
+#: inc/category-icons.php
+msgid "导航、首页分类条、文章卡片等处显示的彩色小图标。"
+msgstr ""
+
+#: inc/shortcodes.php
+msgid "尝试次数过多，请稍后再试。"
+msgstr ""
+
+#: functions.php
+msgid "已复制"
+msgstr ""
+
+#: inc/widgets.php
+msgid "带头像的最新已通过评论。"
+msgstr ""
+
+#: comments.php
+msgid "引用："
+msgstr ""
+
+#: inc/template-tags.php single.php
+msgid "微信"
+msgstr ""
+
+#: single.php
+msgid "微信收款码"
+msgstr ""
+
+#: inc/template-tags.php
+msgid "微博"
+msgstr ""
+
+#: inc/widgets.php
+msgid "总字数"
+msgstr ""
+
+#: comments.php
+msgid "您的评论正在等待审核。"
+msgstr ""
+
+#: functions.php header.php
+msgid "打开菜单"
+msgstr ""
+
+#: single.php
+msgid "打赏"
+msgstr ""
+
+#: single.php
+msgid "打赏作者"
+msgstr ""
+
+#: inc/customizer.php
+msgid "打赏：微信收款码图片链接"
+msgstr ""
+
+#: inc/customizer.php
+msgid "打赏：支付宝收款码图片链接"
+msgstr ""
+
+#: template-parts/content-none.php
+msgid "抱歉，没有与搜索匹配的文章。换个关键词试试："
+msgstr ""
+
+#: index.php
+msgid "按分类浏览"
+msgstr ""
+
+#: inc/shortcodes.php
+msgid "按钮"
+msgstr ""
+
+#: functions.php
+msgid "提交失败，评论可能已经保存。请刷新页面确认后再重试，以免重复提交；你填写的内容已保留。"
+msgstr ""
+
+#: comments.php
+msgid "提交评论"
+msgstr ""
+
+#: footer.php header.php searchform.php
+msgid "搜索"
+msgstr ""
+
+#: searchform.php
+msgid "搜索文章…"
+msgstr ""
+
+#: inc/template-tags.php
+msgid "搜索结果"
+msgstr ""
+
+#: searchform.php
+msgid "搜索："
+msgstr ""
+
+#: functions.php
+msgid "播放轮播"
+msgstr ""
+
+#: single.php
+msgid "支付宝"
+msgstr ""
+
+#: single.php
+msgid "支付宝收款码"
+msgstr ""
+
+#: inc/widgets.php
+msgid "文章"
+msgstr ""
+
+#: index.php
+msgid "文章 %s"
+msgstr ""
+
+#: inc/customizer.php
+msgid "文章列表样式"
+msgstr ""
+
+#: single.php
+msgid "文章导航"
+msgstr ""
+
+#: inc/widgets.php
+msgid "文章数、总字数、评论数与建站天数。"
+msgstr ""
+
+#: inc/widgets.php
+msgid "文章数量："
+msgstr ""
+
+#: inc/template-tags.php
+msgid "文章目录"
+msgstr ""
+
+#: inc/customizer.php
+msgid "文章页沉浸式标题区"
+msgstr ""
+
+#: functions.php
+msgid "显示在文章与归档页右侧。"
+msgstr ""
+
+#: inc/customizer.php
+msgid "显示移动端底部导航栏"
+msgstr ""
+
+#: functions.php
+msgid "暂停轮播"
+msgstr ""
+
+#: page-templates/links.php
+msgid "暂无链接。在后台「链接」中添加后（链接管理器如被关闭需先重新启用），会按分类分组显示在这里。"
+msgstr ""
+
+#: archive.php index.php page-templates/shuoshuo.php search.php
+msgid "更早 →"
+msgstr ""
+
+#: 404.php
+msgid "最新文章"
+msgstr ""
+
+#: inc/widgets.php
+msgid "最新评论"
+msgstr ""
+
+#: page-templates/shuoshuo.php
+msgid "未找到「说说」分类（别名 shuoshuo）。请先创建该分类并把短内容发在里面。"
+msgstr ""
+
+#: single.php
+msgid "本文最后更新于 %1$s，已有 %2$s 天未更新，部分内容可能已经过时，请结合实际情况参考。"
+msgstr ""
+
+#: inc/shortcodes.php
+msgid "查看"
+msgstr ""
+
+#: functions.php
+msgid "查看大图"
+msgstr ""
+
+#: page-templates/shuoshuo.php
+msgid "查看详情"
+msgstr ""
+
+#: inc/widgets.php
+msgid "标签云"
+msgstr ""
+
+#: inc/widgets.php
+msgid "标签数量："
+msgstr ""
+
+#: inc/widgets.php
+msgid "标题："
+msgstr ""
+
+#: inc/customizer.php
+msgid "横排列表（缩略图 + 文字）"
+msgstr ""
+
+#: index.php
+msgid "欢迎"
+msgstr ""
+
+#: inc/customizer.php
+msgid "欢迎条文案（留空使用站点副标题）"
+msgstr ""
+
+#: functions.php
+msgid "正在提交…"
+msgstr ""
+
+#: inc/shortcodes.php
+msgid "此内容仅对登录用户可见。<a href=\"%s\">登录</a>"
+msgstr ""
+
+#: inc/shortcodes.php
+msgid "此内容已隐藏。在本文下发表评论后即可查看。"
+msgstr ""
+
+#: inc/shortcodes.php
+msgid "此内容需密码查看，请输入密码："
+msgstr ""
+
+#: template-parts/content-none.php
+msgid "没有找到"
+msgstr ""
+
+#: inc/customizer.php
+msgid "浅色"
+msgstr ""
+
+#: inc/template-tags.php
+msgid "浏览 %s"
+msgstr ""
+
+#: inc/widgets.php
+msgid "浏览量最高的文章。"
+msgstr ""
+
+#: footer.php inc/customizer.php
+msgid "深色"
+msgstr ""
+
+#: inc/stats.php
+msgid "点赞"
+msgstr ""
+
+#: inc/template-tags.php
+msgid "点赞 %s"
+msgstr ""
+
+#: inc/widgets.php
+msgid "热门文章"
+msgstr ""
+
+#: inc/customizer.php
+msgid "版权声明（文章页）"
+msgstr ""
+
+#: inc/customizer.php
+msgid "用文章特色图作标题区背景。开启后正文顶部不再重复显示特色图。"
+msgstr ""
+
+#: footer.php
+msgid "由 WordPress 强力驱动 · 主题：%s"
+msgstr ""
+
+#: inc/customizer.php
+msgid "留空则不显示微信打赏。两个收款码都留空时，文章页不显示打赏按钮。"
+msgstr ""
+
+#: inc/seo.php
+msgid "留空则自动使用摘要或正文开头。建议 60–120 字，写清这篇讲什么。"
+msgstr ""
+
+#: inc/template-tags.php
+msgid "目录"
+msgstr ""
+
+#: inc/template-tags.php
+msgid "相关文章"
+msgstr ""
+
+#: inc/customizer.php
+msgid "相关文章数量"
+msgstr ""
+
+#: footer.php
+msgid "移动端快捷导航"
+msgstr ""
+
+#: header.php
+msgid "移动菜单"
+msgstr ""
+
+#: inc/widgets.php
+msgid "站点数据"
+msgstr ""
+
+#: inc/widgets.php
+msgid "站点标志、名称与简短介绍。"
+msgstr ""
+
+#: index.php
+msgid "精选文章"
+msgstr ""
+
+#: inc/customizer.php
+msgid "纯文本，例如：萌ICP备20221986号。留空则隐藏。"
+msgstr ""
+
+#: comments.php
+msgid "编辑"
+msgstr ""
+
+#: template-parts/content-card.php
+msgid "置顶"
+msgstr ""
+
+#: inc/widgets.php
+msgid "胶囊样式标签云，按文章数排序。"
+msgstr ""
+
+#: inc/category-icons.php
+msgid "自动（当前：%s）"
+msgstr ""
+
+#: inc/category-icons.php
+msgid "自动（按分类名匹配）"
+msgstr ""
+
+#: footer.php
+msgid "菜单"
+msgstr ""
+
+#: functions.php
+msgid "表情"
+msgstr ""
+
+#: inc/widgets.php
+msgid "评论"
+msgstr ""
+
+#: inc/customizer.php
+msgid "评论区显示浏览器/系统标识"
+msgstr ""
+
+#: comments.php
+msgid "评论已关闭。"
+msgstr ""
+
+#: inc/widgets.php
+msgid "评论数量："
+msgstr ""
+
+#: inc/shortcodes.php
+msgid "详情"
+msgstr ""
+
+#: inc/widgets.php
+msgid "读者墙"
+msgstr ""
+
+#: inc/customizer.php
+msgid "跟随系统"
+msgstr ""
+
+#: header.php
+msgid "跳到内容"
+msgstr ""
+
+#: comments.php
+msgid "较新的评论 →"
+msgstr ""
+
+#: inc/customizer.php
+msgid "输出 meta 描述、Open Graph、canonical 与 BlogPosting 结构化数据。装了 SEO 插件时请关闭（检测到常见 SEO 插件时 TobPress 也会自动让行）。"
+msgstr ""
+
+#: sidebar.php
+msgid "边栏"
+msgstr ""
+
+#: index.php
+msgid "运行 %s 天"
+msgstr ""
+
+#: inc/widgets.php
+msgid "运行天数"
+msgstr ""
+
+#: inc/widgets.php
+msgid "近期评论者头像墙（不含博主本人）。"
+msgstr ""
+
+#: page-templates/shuoshuo.php
+msgid "这个分类下还没有内容。"
+msgstr ""
+
+#: template-parts/content-none.php
+msgid "这里暂时还没有内容。"
+msgstr ""
+
+#: inc/template-tags.php
+msgid "邮件"
+msgstr ""
+
+#: functions.php inc/template-tags.php
+msgid "链接已复制，打开微信粘贴即可分享。"
+msgstr ""
+
+#: inc/template-tags.php
+msgid "阅读约 %d 分钟"
+msgstr ""
+
+#: inc/customizer.php
+msgid "附加在每篇文章末尾。占位符：{title} {url} {author} {year}。留空则隐藏。"
+msgstr ""
+
+#: inc/widgets.php
+msgid "随机抽取已发布文章，便于读者发现旧文。"
+msgstr ""
+
+#: inc/widgets.php
+msgid "随机文章"
+msgstr ""
+
+#: footer.php
+msgid "页脚"
+msgstr ""
+
+#: inc/customizer.php
+msgid "页脚「主题：TobPress」的指向，一般填主题介绍文章地址。"
+msgstr ""
+
+#: functions.php
+msgid "页脚栏目 %d"
+msgstr ""
+
+#: functions.php
+msgid "页脚菜单"
+msgstr ""
+
+#: footer.php
+msgid "顶部"
+msgstr ""
+
+#: inc/customizer.php
+msgid "顶部公告文案（留空不显示公告条）"
+msgstr ""
+
+#: inc/customizer.php
+msgid "顶部公告链接（可空）"
+msgstr ""
+
+#: footer.php inc/template-tags.php
+msgid "首页"
+msgstr ""
+
+#: inc/customizer.php
+msgid "默认配色模式"
+msgstr ""

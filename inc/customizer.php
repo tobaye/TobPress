@@ -22,7 +22,7 @@ function tobpress_customize( $wp_customize ) {
 	$wp_customize->add_setting(
 		'tobpress_primary_color',
 		array(
-			'default'           => '#2f7fe0',
+			'default'           => '#1f6fd0',
 			'sanitize_callback' => 'sanitize_hex_color',
 		)
 	);
@@ -185,7 +185,7 @@ function tobpress_customize( $wp_customize ) {
 		'tobpress_related_count',
 		array(
 			'default'           => 3,
-			'sanitize_callback' => 'absint',
+			'sanitize_callback' => 'tobpress_sanitize_related_count',
 		)
 	);
 	$wp_customize->add_control(
@@ -339,6 +339,24 @@ function tobpress_customize( $wp_customize ) {
 		)
 	);
 
+	// Comment browser / OS label (privacy: can be switched off).
+	$wp_customize->add_setting(
+		'tobpress_show_comment_ua',
+		array(
+			'default'           => true,
+			'sanitize_callback' => 'tobpress_sanitize_bool',
+		)
+	);
+	$wp_customize->add_control(
+		'tobpress_show_comment_ua',
+		array(
+			'label'       => __( '评论区显示浏览器/系统标识', 'tobpress' ),
+			'description' => __( '在评论者名字旁显示其浏览器与操作系统（如 Chrome · Windows）。介意隐私可关闭。', 'tobpress' ),
+			'section'     => 'tobpress_options',
+			'type'        => 'checkbox',
+		)
+	);
+
 	// Copyright line template for single posts.
 	$wp_customize->add_setting(
 		'tobpress_copyright_text',
@@ -373,4 +391,8 @@ function tobpress_sanitize_bool( $value ) {
 
 function tobpress_sanitize_card_style( $value ) {
 	return in_array( $value, array( 'list', 'card' ), true ) ? $value : 'list';
+}
+
+function tobpress_sanitize_related_count( $value ) {
+	return max( 0, min( 6, absint( $value ) ) );
 }

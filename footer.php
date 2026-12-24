@@ -10,17 +10,26 @@ $tobpress_icp_text = trim( (string) get_theme_mod( 'tobpress_icp_text', '' ) );
 $tobpress_icp_url  = trim( (string) get_theme_mod( 'tobpress_icp_url', '' ) );
 
 // Copyright year range: the site's first published year through today.
-$tobpress_year_now = (int) date_i18n( 'Y' );
-$tobpress_first    = get_posts(
-	array(
-		'numberposts' => 1,
-		'order'       => 'ASC',
-		'orderby'     => 'date',
-		'post_status' => 'publish',
-		'fields'      => 'ids',
-	)
-);
-$tobpress_year_start = $tobpress_first ? (int) get_the_date( 'Y', $tobpress_first[0] ) : $tobpress_year_now;
+// The first year barely ever changes, so cache it for a day (flushed
+// early whenever a post changes) instead of querying on every page.
+$tobpress_year_now   = (int) date_i18n( 'Y' );
+$tobpress_year_start = get_transient( 'tobpress_first_year' );
+if ( false === $tobpress_year_start ) {
+	$tobpress_first      = get_posts(
+		array(
+			'numberposts'         => 1,
+			'order'               => 'ASC',
+			'orderby'             => 'date',
+			'post_status'         => 'publish',
+			'fields'              => 'ids',
+			'ignore_sticky_posts' => true,
+			'no_found_rows'       => true,
+		)
+	);
+	$tobpress_year_start = $tobpress_first ? (int) get_the_date( 'Y', $tobpress_first[0] ) : $tobpress_year_now;
+	set_transient( 'tobpress_first_year', $tobpress_year_start, DAY_IN_SECONDS );
+}
+$tobpress_year_start = (int) $tobpress_year_start;
 $tobpress_years      = ( $tobpress_year_start < $tobpress_year_now ) ? $tobpress_year_start . '–' . $tobpress_year_now : (string) $tobpress_year_now;
 ?>
 <footer class="tb-footer">

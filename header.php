@@ -68,7 +68,7 @@ if ( '' !== $tobpress_notice_text ) :
 			<button type="button" class="tb-icon-btn tb-search-toggle" aria-expanded="false" aria-controls="tb-search-bar" aria-keyshortcuts="Control+K Meta+K" title="搜索（Ctrl+K）" aria-label="<?php esc_attr_e( '搜索', 'tobpress' ); ?>">
 				<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.8-3.8"/></svg>
 			</button>
-			<button type="button" class="tb-icon-btn tb-theme-toggle" aria-label="<?php esc_attr_e( '切换深色模式', 'tobpress' ); ?>">
+			<button type="button" class="tb-icon-btn tb-theme-toggle" aria-pressed="false" aria-label="<?php esc_attr_e( '切换深色模式', 'tobpress' ); ?>">
 				<svg class="tb-icon-moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/></svg>
 				<svg class="tb-icon-sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg>
 			</button>
@@ -83,7 +83,7 @@ if ( '' !== $tobpress_notice_text ) :
 </header>
 
 <div class="tb-scrim" id="tb-scrim" hidden></div>
-<aside class="tb-mobile-menu" id="tb-mobile-menu" aria-label="<?php esc_attr_e( '移动菜单', 'tobpress' ); ?>" hidden>
+<aside class="tb-mobile-menu" id="tb-mobile-menu" role="dialog" aria-modal="true" aria-label="<?php esc_attr_e( '移动菜单', 'tobpress' ); ?>" hidden>
 	<?php get_search_form(); ?>
 	<?php if ( has_nav_menu( 'primary' ) ) : ?>
 	<nav aria-label="<?php esc_attr_e( '主导航', 'tobpress' ); ?>">

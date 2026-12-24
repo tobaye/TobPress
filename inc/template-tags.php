@@ -60,12 +60,13 @@ function tobpress_post_meta( $post_id = 0 ) {
 function tobpress_card_thumb( $post_id = 0, $size = 'tobpress-thumb' ) {
 	$post_id = $post_id ? $post_id : get_the_ID();
 	if ( has_post_thumbnail( $post_id ) ) {
-		echo get_the_post_thumbnail( $post_id, $size, array( 'class' => 'tb-card-img', 'loading' => 'lazy', 'alt' => '' ) );
+		// No alt override: the attachment's own alt text is used.
+		echo get_the_post_thumbnail( $post_id, $size, array( 'class' => 'tb-card-img', 'loading' => 'lazy' ) );
 		return;
 	}
 	$post = get_post( $post_id );
 	if ( $post && preg_match( '/<img[^>]+src=["\']([^"\']+)["\']/i', $post->post_content, $m ) ) {
-		echo '<img class="tb-card-img" loading="lazy" src="' . esc_url( $m[1] ) . '" alt="">';
+		echo '<img class="tb-card-img" loading="lazy" src="' . esc_url( $m[1] ) . '" alt="' . esc_attr( get_the_title( $post_id ) ) . '">';
 		return;
 	}
 	$title = get_the_title( $post_id );
@@ -98,33 +99,70 @@ function tobpress_breadcrumb() {
 }
 
 /**
+ * Shared storage for the table of contents collected while the
+ * post content is filtered, read back by tobpress_render_toc().
+ * Pass an array to store it; call with no argument to read it.
+ */
+function tobpress_toc_store( $toc = null ) {
+	static $store = array();
+	if ( null !== $toc ) {
+		$store = $toc;
+	}
+	return $store;
+}
+
+/**
  * Add id anchors to h2/h3 headings in single-post content and
  * remember them so the template can render a table of contents.
+ * Headings that already carry an id keep it (no duplicate id
+ * attribute) and are recorded under that id.
  */
 function tobpress_add_heading_ids( $content ) {
 	if ( ! is_singular( 'post' ) || ! in_the_loop() || ! is_main_query() ) {
 		return $content;
 	}
-	$toc  = array();
-	$i    = 0;
-	$content = preg_replace_callback(
+	$toc      = array();
+	$used_ids = array();
+	$toc_ids  = array();
+	$i        = 0;
+	$content  = preg_replace_callback(
 		'/<(h[23])(\s[^>]*)?>(.*?)<\/\1>/is',
-		function ( $m ) use ( &$toc, &$i ) {
-			$i++;
-			$text = trim( wp_strip_all_tags( $m[3] ) );
+		function ( $m ) use ( &$toc, &$used_ids, &$toc_ids, &$i ) {
+			$attrs = isset( $m[2] ) ? $m[2] : '';
+			$text  = trim( wp_strip_all_tags( $m[3] ) );
+			if ( preg_match( '/\sid\s*=\s*(?:(["\'])(.*?)\1|([^\s>]+))/i', $attrs, $id_match ) ) {
+				// Author-supplied id (quoted or not): keep the heading untouched.
+				$raw_id    = isset( $id_match[3] ) && '' !== $id_match[3] ? $id_match[3] : $id_match[2];
+				$id        = html_entity_decode( $raw_id, ENT_QUOTES, 'UTF-8' );
+				$used_ids[ $id ] = true;
+				if ( '' !== $text && '' !== $id && ! isset( $toc_ids[ $id ] ) ) {
+					$toc_ids[ $id ] = true;
+					$toc[] = array(
+						'level' => (int) substr( $m[1], 1 ),
+						'text'  => $text,
+						'id'    => $id,
+					);
+				}
+				return $m[0];
+			}
+			do {
+				$i++;
+				$id = 'tb-h-' . $i;
+			} while ( isset( $used_ids[ $id ] ) );
+			$used_ids[ $id ] = true;
 			if ( '' !== $text ) {
+				$toc_ids[ $id ] = true;
 				$toc[] = array(
 					'level' => (int) substr( $m[1], 1 ),
 					'text'  => $text,
-					'id'    => 'tb-h-' . $i,
+					'id'    => $id,
 				);
 			}
-			$attrs       = isset( $m[2] ) ? $m[2] : '';
-			return '<' . $m[1] . $attrs . ' id="tb-h-' . $i . '">' . $m[3] . '</' . $m[1] . '>';
+			return '<' . $m[1] . $attrs . ' id="' . $id . '">' . $m[3] . '</' . $m[1] . '>';
 		},
 		$content
 	);
-	$GLOBALS['tobpress_toc'] = $toc;
+	tobpress_toc_store( $toc );
 	return $content;
 }
 add_filter( 'the_content', 'tobpress_add_heading_ids', 9 );
@@ -133,7 +171,7 @@ add_filter( 'the_content', 'tobpress_add_heading_ids', 9 );
  * Render the table of contents collected by tobpress_add_heading_ids().
  */
 function tobpress_render_toc() {
-	$toc = isset( $GLOBALS['tobpress_toc'] ) ? $GLOBALS['tobpress_toc'] : array();
+	$toc = tobpress_toc_store();
 	if ( count( $toc ) < 3 ) {
 		return;
 	}
@@ -150,7 +188,9 @@ function tobpress_render_toc() {
  */
 function tobpress_related_posts( $post_id = 0 ) {
 	$post_id = $post_id ? $post_id : get_the_ID();
-	$count   = (int) get_theme_mod( 'tobpress_related_count', 3 );
+	// Clamp here as well as in the Customizer: an imported or
+	// hand-edited mod must not be able to request unbounded posts.
+	$count   = max( 0, min( 6, (int) get_theme_mod( 'tobpress_related_count', 3 ) ) );
 	$cats    = wp_get_post_categories( $post_id );
 	if ( ! $cats || $count < 1 ) {
 		return;
@@ -219,7 +259,10 @@ function tobpress_comment_ua( $ua ) {
 }
 
 /**
- * Share row for single posts: copy link, Weibo, QQ, WeChat QR, email.
+ * Share row for single posts: copy link, Weibo, QQ, WeChat, email.
+ * WeChat has no web share endpoint and the theme ships no QR
+ * library, so instead of sending the article URL to a third-party
+ * QR service the button copies the link for pasting into WeChat.
  */
 function tobpress_share_row( $post_id = 0 ) {
 	$post_id = $post_id ? (int) $post_id : get_the_ID();
@@ -232,10 +275,9 @@ function tobpress_share_row( $post_id = 0 ) {
 		<a class="tb-share-btn" target="_blank" rel="noopener" href="<?php echo esc_url( 'https://service.weibo.com/share/share.php?url=' . rawurlencode( $url ) . '&title=' . rawurlencode( $title ) ); ?>"><?php esc_html_e( '微博', 'tobpress' ); ?></a>
 		<a class="tb-share-btn" target="_blank" rel="noopener" href="<?php echo esc_url( 'https://connect.qq.com/widget/shareqq/index.html?url=' . rawurlencode( $url ) . '&title=' . rawurlencode( $title ) ); ?>"><?php esc_html_e( 'QQ', 'tobpress' ); ?></a>
 		<span class="tb-share-wx">
-			<button type="button" class="tb-share-btn" data-share-wx aria-expanded="false"><?php esc_html_e( '微信', 'tobpress' ); ?></button>
+			<button type="button" class="tb-share-btn" data-share-wx="<?php echo esc_url( $url ); ?>" aria-expanded="false"><?php esc_html_e( '微信', 'tobpress' ); ?></button>
 			<span class="tb-share-qr" hidden>
-				<img loading="lazy" alt="<?php esc_attr_e( '扫码在微信分享', 'tobpress' ); ?>" data-qr-src="<?php echo esc_url( 'https://api.qrserver.com/v1/create-qr-code/?size=160x160&data=' . rawurlencode( $url ) ); ?>">
-				<span><?php esc_html_e( '扫码分享到微信', 'tobpress' ); ?></span>
+				<span class="tb-share-wx-hint"><?php esc_html_e( '链接已复制，打开微信粘贴即可分享。', 'tobpress' ); ?></span>
 			</span>
 		</span>
 		<a class="tb-share-btn" href="<?php echo esc_url( 'mailto:?subject=' . rawurlencode( $title ) . '&body=' . rawurlencode( $url ) ); ?>"><?php esc_html_e( '邮件', 'tobpress' ); ?></a>
@@ -245,29 +287,47 @@ function tobpress_share_row( $post_id = 0 ) {
 
 /**
  * Whether a registered user has a real Gravatar (not the site
- * default silhouette). Probed once via Gravatar's d=404 endpoint
- * and cached in a transient for a week; on any network error we
- * assume "has avatar" so the fallback never misfires.
+ * default silhouette). Rendering never blocks on the network: it
+ * only reads the transient cache. On a cache miss we assume "has
+ * avatar" for this render and schedule a one-off cron event to
+ * probe Gravatar in the background and backfill the cache, so the
+ * letter-avatar fallback kicks in from the next render onwards.
  */
 function tobpress_user_has_gravatar( $user ) {
 	$email = strtolower( trim( (string) $user->user_email ) );
 	if ( '' === $email ) {
 		return true;
 	}
-	$key    = 'tobpress_grav_' . md5( $email );
-	$cached = get_transient( $key );
+	$cached = get_transient( 'tobpress_grav_' . md5( $email ) );
 	if ( false !== $cached ) {
 		return '1' === $cached;
 	}
-	$resp = wp_remote_head( 'https://secure.gravatar.com/avatar/' . md5( $email ) . '?d=404&s=80', array( 'timeout' => 2 ) );
+	if ( ! wp_next_scheduled( 'tobpress_probe_gravatar', array( $email ) ) ) {
+		wp_schedule_single_event( time(), 'tobpress_probe_gravatar', array( $email ) );
+	}
+	return true;
+}
+
+/**
+ * Background Gravatar probe (cron): HEAD Gravatar's d=404 endpoint
+ * and cache the result for a week. On any network error we cache
+ * "has avatar" briefly so the fallback never misfires.
+ */
+function tobpress_probe_gravatar( $email ) {
+	$email = strtolower( trim( (string) $email ) );
+	if ( '' === $email ) {
+		return;
+	}
+	$key  = 'tobpress_grav_' . md5( $email );
+	$resp = wp_remote_head( 'https://secure.gravatar.com/avatar/' . md5( $email ) . '?d=404&s=80', array( 'timeout' => 5 ) );
 	if ( is_wp_error( $resp ) ) {
 		set_transient( $key, '1', HOUR_IN_SECONDS );
-		return true;
+		return;
 	}
 	$has = 200 === (int) wp_remote_retrieve_response_code( $resp );
 	set_transient( $key, $has ? '1' : '0', WEEK_IN_SECONDS );
-	return $has;
 }
+add_action( 'tobpress_probe_gravatar', 'tobpress_probe_gravatar' );
 
 /**
  * Avatar with a letter fallback: when a registered user has no real

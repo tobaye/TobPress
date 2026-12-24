@@ -32,12 +32,13 @@ if ( ! $tobpress_cat ) {
 
 			<?php if ( $tobpress_cat ) : ?>
 				<?php
-				$tobpress_tl = new WP_Query(
+				$tobpress_paged = max( 1, (int) get_query_var( 'paged' ) );
+				$tobpress_tl    = new WP_Query(
 					array(
 						'cat'                 => $tobpress_cat->term_id,
-						'posts_per_page'      => 50,
+						'posts_per_page'      => 20,
+						'paged'               => $tobpress_paged,
 						'ignore_sticky_posts' => true,
-						'no_found_rows'       => true,
 					)
 				);
 				if ( $tobpress_tl->have_posts() ) :
@@ -50,12 +51,27 @@ if ( ! $tobpress_cat ) {
 							<li class="tb-tl-item">
 								<time class="tb-tl-date" datetime="<?php echo esc_attr( get_the_date( 'c' ) ); ?>"><?php echo esc_html( get_the_date( 'Y-m-d H:i' ) ); ?></time>
 								<div class="tb-tl-body">
-									<?php echo wp_kses_post( wpautop( wp_strip_all_tags( get_the_content() ) ) ); ?>
+									<?php echo wp_kses_post( apply_filters( 'the_content', get_the_content() ) ); // phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals -- core filter. ?>
 									<a class="tb-tl-link" href="<?php the_permalink(); ?>"><?php esc_html_e( '查看详情', 'tobpress' ); ?></a>
 								</div>
 							</li>
 						<?php endwhile; ?>
 					</ol>
+					<?php if ( $tobpress_tl->max_num_pages > 1 ) : ?>
+						<div class="tb-pagination">
+							<?php
+							echo paginate_links( // phpcs:ignore WordPress.Security.EscapeOutput -- core-generated pagination markup.
+								array(
+									'total'     => $tobpress_tl->max_num_pages,
+									'current'   => $tobpress_paged,
+									'mid_size'  => 2,
+									'prev_text' => __( '← 更新', 'tobpress' ),
+									'next_text' => __( '更早 →', 'tobpress' ),
+								)
+							);
+							?>
+						</div>
+					<?php endif; ?>
 					<?php
 					wp_reset_postdata();
 				else :

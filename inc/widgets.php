@@ -55,24 +55,57 @@ class TobPress_Hot_Posts_Widget extends WP_Widget {
 		parent::__construct(
 			'tobpress_hot',
 			__( 'TobPress：热门文章', 'tobpress' ),
-			array( 'description' => __( '评论最多的文章。', 'tobpress' ) )
+			array( 'description' => __( '浏览量最高的文章。', 'tobpress' ) )
 		);
 	}
 
 	public function widget( $args, $instance ) {
 		$title = isset( $instance['title'] ) && $instance['title'] ? $instance['title'] : __( '热门文章', 'tobpress' );
 		$count = isset( $instance['count'] ) ? max( 1, (int) $instance['count'] ) : 5;
-		$q     = new WP_Query(
+		// Rank by the tobpress_views counter. The EXISTS / NOT EXISTS OR
+		// pair keeps posts that have no view meta yet in the running
+		// (their NULL value sorts last); date breaks ties.
+		$q = new WP_Query(
 			array(
+				'post_type'           => 'post',
+				'post_status'         => 'publish',
 				'posts_per_page'      => $count,
-				'orderby'             => 'comment_count',
-				'order'               => 'DESC',
+				'meta_query'          => array( // phpcs:ignore WordPress.DB.SlowDBQuery -- bounded widget query, no_found_rows set.
+					'relation' => 'OR',
+					array(
+						'key'     => 'tobpress_views',
+						'compare' => 'NOT EXISTS',
+					),
+					array(
+						'key'     => 'tobpress_views',
+						'compare' => 'EXISTS',
+					),
+				),
+				'orderby'             => array(
+					'meta_value_num' => 'DESC',
+					'date'           => 'DESC',
+				),
 				'ignore_sticky_posts' => true,
 				'no_found_rows'       => true,
 			)
 		);
 		if ( ! $q->have_posts() ) {
-			return;
+			// No viewed posts at all (or meta query unsupported): fall
+			// back to the newest posts rather than an empty widget.
+			$q = new WP_Query(
+				array(
+					'post_type'           => 'post',
+					'post_status'         => 'publish',
+					'posts_per_page'      => $count,
+					'orderby'             => 'date',
+					'order'               => 'DESC',
+					'ignore_sticky_posts' => true,
+					'no_found_rows'       => true,
+				)
+			);
+			if ( ! $q->have_posts() ) {
+				return;
+			}
 		}
 		echo $args['before_widget']; // phpcs:ignore WordPress.Security.EscapeOutput
 		echo $args['before_title'] . esc_html( $title ) . $args['after_title']; // phpcs:ignore WordPress.Security.EscapeOutput
@@ -238,19 +271,25 @@ class TobPress_Readers_Widget extends WP_Widget {
 
 	public function widget( $args, $instance ) {
 		$count = isset( $instance['count'] ) ? max( 4, min( 24, absint( $instance['count'] ) ) ) : 12;
-		$admin = strtolower( (string) get_option( 'admin_email' ) );
-		$seen  = array();
-		$items = array();
-		foreach ( get_comments( array( 'status' => 'approve', 'type' => 'comment', 'number' => 80, 'orderby' => 'comment_date_gmt', 'order' => 'DESC' ) ) as $comment ) {
-			$email = strtolower( trim( (string) $comment->comment_author_email ) );
-			if ( '' === $email || $email === $admin || isset( $seen[ $email ] ) ) {
-				continue;
+		// The deduped reader list changes slowly; cache the aggregate for
+		// an hour instead of scanning 80 comments on every page load.
+		$items = get_transient( 'tobpress_readers_' . $count );
+		if ( false === $items || ! is_array( $items ) ) {
+			$admin = strtolower( (string) get_option( 'admin_email' ) );
+			$seen  = array();
+			$items = array();
+			foreach ( get_comments( array( 'status' => 'approve', 'type' => 'comment', 'number' => 80, 'orderby' => 'comment_date_gmt', 'order' => 'DESC' ) ) as $comment ) {
+				$email = strtolower( trim( (string) $comment->comment_author_email ) );
+				if ( '' === $email || $email === $admin || isset( $seen[ $email ] ) ) {
+					continue;
+				}
+				$seen[ $email ] = true;
+				$items[]        = $comment;
+				if ( count( $items ) >= $count ) {
+					break;
+				}
 			}
-			$seen[ $email ] = true;
-			$items[]        = $comment;
-			if ( count( $items ) >= $count ) {
-				break;
-			}
+			set_transient( 'tobpress_readers_' . $count, $items, HOUR_IN_SECONDS );
 		}
 		if ( ! $items ) {
 			return;
@@ -301,7 +340,36 @@ class TobPress_Random_Widget extends WP_Widget {
 
 	public function widget( $args, $instance ) {
 		$count = isset( $instance['count'] ) ? max( 1, min( 10, absint( $instance['count'] ) ) ) : 5;
-		$posts = get_posts( array( 'posts_per_page' => $count, 'orderby' => 'rand', 'post_status' => 'publish', 'no_found_rows' => true ) );
+		// ORDER BY RAND() scans and sorts the whole posts table; instead
+		// cache a pool of the 100 newest published IDs for an hour and
+		// shuffle in PHP. The pool is flushed when a post changes.
+		$pool = get_transient( 'tobpress_random_pool' );
+		if ( false === $pool || ! is_array( $pool ) ) {
+			$pool = get_posts(
+				array(
+					'posts_per_page'      => 100,
+					'fields'              => 'ids',
+					'post_status'         => 'publish',
+					'ignore_sticky_posts' => true,
+					'no_found_rows'       => true,
+				)
+			);
+			set_transient( 'tobpress_random_pool', $pool, HOUR_IN_SECONDS );
+		}
+		if ( ! $pool ) {
+			return;
+		}
+		shuffle( $pool );
+		$posts = get_posts(
+			array(
+				'post__in'            => array_slice( $pool, 0, $count ),
+				'orderby'             => 'post__in',
+				'posts_per_page'      => $count,
+				'post_status'         => 'publish',
+				'ignore_sticky_posts' => true,
+				'no_found_rows'       => true,
+			)
+		);
 		if ( ! $posts ) {
 			return;
 		}

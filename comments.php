@@ -40,7 +40,9 @@ if ( ! function_exists( 'tobpress_comment_callback' ) ) :
 						<span class="tb-badge-author"><?php esc_html_e( '博主', 'tobpress' ); ?></span>
 					<?php endif; ?>
 					<?php
-					$tobpress_ua = function_exists( 'tobpress_comment_ua' ) ? tobpress_comment_ua( $comment->comment_agent ) : '';
+					// Commenter browser/OS badge; on by default (current look),
+					// switchable off via the tobpress_show_comment_ua theme mod.
+					$tobpress_ua = ( get_theme_mod( 'tobpress_show_comment_ua', true ) && function_exists( 'tobpress_comment_ua' ) ) ? tobpress_comment_ua( $comment->comment_agent ) : '';
 					if ( $tobpress_ua ) :
 						?>
 						<span class="tb-comment-ua"><?php echo esc_html( $tobpress_ua ); ?></span>

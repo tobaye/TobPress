@@ -1,17 +1,27 @@
 /**
  * TobPress front-end behaviour — one vanilla-JS file, zero jQuery.
  *
- * Features: dark-mode toggle, mobile drawer menu, header search bar,
- * featured carousel, TOC scrollspy, reading progress, back-to-top,
- * content image lightbox, comment emoji panel, Ajax comment submit.
- * Every feature checks for its elements first, so pages without them
- * simply skip the code.
+ * Features: dark-mode toggle (system / light / dark), mobile drawer
+ * menu with focus trap, header search bar, featured carousel with
+ * pause control, TOC scrollspy, reading progress, back-to-top,
+ * content image lightbox, comment emoji panel, Ajax comment submit,
+ * view beacon. Every feature checks for its elements first, so pages
+ * without them simply skip the code.
+ *
+ * UI strings come from window.tobpressI18n (wp_localize_script in
+ * functions.php); the Chinese fallbacks keep the script working if
+ * the localization object is missing.
  */
 (function () {
 	'use strict';
 
 	var root = document.documentElement;
 	var reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+	var i18n = window.tobpressI18n || {};
+
+	function t(key, fallback) {
+		return i18n[key] || fallback;
+	}
 
 	function onReady(fn) {
 		if (document.readyState !== 'loading') {
@@ -21,18 +31,87 @@
 		}
 	}
 
-	/* ---------------- Dark mode toggle ---------------- */
-	var themeToggle = document.querySelector('.tb-theme-toggle');
-	if (themeToggle) {
-		themeToggle.addEventListener('click', function () {
-			var next = root.getAttribute('data-theme') === 'dark' ? 'light' : 'dark';
-			root.setAttribute('data-theme', next);
-			try {
-				localStorage.setItem('tobpress-theme', next);
-			} catch (e) {
-				/* Storage unavailable (private mode etc.) — toggle still applies to this page. */
+	/* Copy text with a legacy fallback; done(ok) always runs. */
+	function copyText(text, done) {
+		if (navigator.clipboard && navigator.clipboard.writeText) {
+			navigator.clipboard.writeText(text).then(
+				function () { done(true); },
+				function () { done(false); }
+			);
+			return;
+		}
+		var ta = document.createElement('textarea');
+		ta.value = text;
+		ta.setAttribute('readonly', '');
+		ta.style.position = 'fixed';
+		ta.style.opacity = '0';
+		document.body.appendChild(ta);
+		ta.select();
+		var ok = false;
+		try {
+			ok = document.execCommand('copy');
+		} catch (err) {}
+		document.body.removeChild(ta);
+		done(ok);
+	}
+
+	/* ---------------- Dark mode toggle (system → light → dark) ---------------- */
+	var themeToggles = document.querySelectorAll('.tb-theme-toggle');
+	if (themeToggles.length) {
+		var themeModes = ['system', 'light', 'dark'];
+		var darkQuery = window.matchMedia('(prefers-color-scheme: dark)');
+		var themeMode = 'system';
+		try {
+			var stored = localStorage.getItem('tobpress-theme');
+			if (themeModes.indexOf(stored) > -1) {
+				themeMode = stored;
+			} else if (themeModes.indexOf(root.getAttribute('data-theme-mode')) > -1) {
+				// Boot script in <head> records the site default here.
+				themeMode = root.getAttribute('data-theme-mode');
 			}
+		} catch (e) {
+			/* Storage unavailable — fall back to following the system. */
+		}
+
+		var applyTheme = function () {
+			var resolved = themeMode === 'system' ? (darkQuery.matches ? 'dark' : 'light') : themeMode;
+			root.setAttribute('data-theme', resolved);
+			root.setAttribute('data-theme-mode', themeMode);
+			var labels = {
+				system: t('themeModeSystem', '切换深色模式（当前：跟随系统）'),
+				light: t('themeModeLight', '切换深色模式（当前：浅色）'),
+				dark: t('themeModeDark', '切换深色模式（当前：深色）')
+			};
+			themeToggles.forEach(function (btn) {
+				btn.setAttribute('aria-pressed', resolved === 'dark' ? 'true' : 'false');
+				btn.setAttribute('aria-label', labels[themeMode]);
+			});
+		};
+
+		applyTheme();
+
+		themeToggles.forEach(function (btn) {
+			btn.addEventListener('click', function () {
+				themeMode = themeModes[(themeModes.indexOf(themeMode) + 1) % themeModes.length];
+				try {
+					localStorage.setItem('tobpress-theme', themeMode);
+				} catch (e) {
+					/* Storage unavailable (private mode etc.) — toggle still applies to this page. */
+				}
+				applyTheme();
+			});
 		});
+
+		var onSystemChange = function () {
+			if (themeMode === 'system') {
+				applyTheme();
+			}
+		};
+		if (darkQuery.addEventListener) {
+			darkQuery.addEventListener('change', onSystemChange);
+		} else if (darkQuery.addListener) {
+			darkQuery.addListener(onSystemChange);
+		}
 	}
 
 	/* ---------------- Header search bar ---------------- */
@@ -55,12 +134,34 @@
 		});
 	}
 
-	/* ---------------- Mobile drawer menu ---------------- */
+	/* ---------------- Mobile drawer menu (focus trap + inert background) ---------------- */
 	var menuToggle = document.querySelector('.tb-menu-toggle');
 	var mobileMenu = document.getElementById('tb-mobile-menu');
 	var scrim = document.getElementById('tb-scrim');
 	if (menuToggle && mobileMenu && scrim) {
 		var menuOpen = false;
+		var supportsInert = 'inert' in HTMLElement.prototype;
+		var backgroundEls = document.querySelectorAll(
+			'.tb-header, body > .tb-wrap, .tb-footer, .tb-tabbar, .tb-notice, #tb-to-top'
+		);
+
+		var setBackgroundInert = function (inert) {
+			if (!supportsInert) {
+				return;
+			}
+			backgroundEls.forEach(function (el) {
+				el.inert = inert;
+			});
+		};
+
+		var focusableInMenu = function () {
+			var els = mobileMenu.querySelectorAll(
+				'a[href], button:not([disabled]), input:not([disabled]), select, textarea, [tabindex]:not([tabindex="-1"])'
+			);
+			return Array.prototype.filter.call(els, function (el) {
+				return el.getClientRects().length > 0;
+			});
+		};
 
 		function openMenu() {
 			menuOpen = true;
@@ -72,9 +173,11 @@
 				scrim.classList.add('is-open');
 			});
 			menuToggle.setAttribute('aria-expanded', 'true');
-			var first = mobileMenu.querySelector('a, button, input');
-			if (first) {
-				first.focus();
+			menuToggle.setAttribute('aria-label', t('menuClose', '关闭菜单'));
+			setBackgroundInert(true);
+			var focusables = focusableInMenu();
+			if (focusables.length) {
+				focusables[0].focus();
 			}
 		}
 
@@ -86,6 +189,10 @@
 			mobileMenu.classList.remove('is-open');
 			scrim.classList.remove('is-open');
 			menuToggle.setAttribute('aria-expanded', 'false');
+			menuToggle.setAttribute('aria-label', t('menuOpen', '打开菜单'));
+			// Release the background before returning focus to the toggle,
+			// which lives inside the (previously inert) header.
+			setBackgroundInert(false);
 			window.setTimeout(function () {
 				mobileMenu.setAttribute('hidden', '');
 				scrim.setAttribute('hidden', '');
@@ -102,8 +209,31 @@
 		});
 		scrim.addEventListener('click', closeMenu);
 		document.addEventListener('keydown', function (e) {
+			if (!menuOpen) {
+				return;
+			}
 			if (e.key === 'Escape') {
 				closeMenu();
+				return;
+			}
+			if (e.key !== 'Tab') {
+				return;
+			}
+			// Focus trap: keep Tab cycling inside the drawer. This also
+			// covers browsers without inert support.
+			var focusables = focusableInMenu();
+			if (!focusables.length) {
+				e.preventDefault();
+				return;
+			}
+			var first = focusables[0];
+			var last = focusables[focusables.length - 1];
+			if (e.shiftKey && (document.activeElement === first || !mobileMenu.contains(document.activeElement))) {
+				e.preventDefault();
+				last.focus();
+			} else if (!e.shiftKey && (document.activeElement === last || !mobileMenu.contains(document.activeElement))) {
+				e.preventDefault();
+				first.focus();
 			}
 		});
 	}
@@ -141,7 +271,7 @@
 		});
 	});
 
-	/* ---------------- Featured carousel ---------------- */
+	/* ---------------- Featured carousel (with pause/play control) ---------------- */
 	var track = document.getElementById('tb-carousel-track');
 	if (track) {
 		var carousel = track.closest('.tb-carousel');
@@ -167,22 +297,57 @@
 		if (nextBtn) {
 			nextBtn.addEventListener('click', function () { goTo(1); });
 		}
-		if (!reduceMotion && track.children.length > 1) {
-			var timer = window.setInterval(function () { goTo(1); }, 6000);
-			var stop = function () {
-				window.clearInterval(timer);
-			};
-			track.addEventListener('pointerdown', stop, { once: true });
-			track.addEventListener('focusin', stop, { once: true });
-			if (carousel) {
-				carousel.addEventListener('pointerenter', function () {
-					window.clearInterval(timer);
-				});
-				carousel.addEventListener('pointerleave', function () {
-					stop();
+		if (!reduceMotion && track.children.length > 1 && carousel) {
+			var timer = null;
+			var userPaused = false;
+			var hoverPaused = false;
+
+			var pauseBtn = document.createElement('button');
+			pauseBtn.type = 'button';
+			pauseBtn.className = 'tb-icon-btn tb-carousel-btn tb-carousel-pause';
+			carousel.appendChild(pauseBtn);
+
+			var syncCarousel = function () {
+				var shouldRun = !userPaused && !hoverPaused;
+				if (shouldRun && !timer) {
 					timer = window.setInterval(function () { goTo(1); }, 6000);
-				});
-			}
+				} else if (!shouldRun && timer) {
+					window.clearInterval(timer);
+					timer = null;
+				}
+				pauseBtn.setAttribute('aria-pressed', userPaused ? 'true' : 'false');
+				pauseBtn.setAttribute(
+					'aria-label',
+					userPaused ? t('carouselPlay', '播放轮播') : t('carouselPause', '暂停轮播')
+				);
+				pauseBtn.innerHTML = userPaused
+					? '<svg viewBox="0 0 24 24" width="20" height="20" fill="currentColor" aria-hidden="true"><path d="M8 5v14l11-7z"/></svg>'
+					: '<svg viewBox="0 0 24 24" width="20" height="20" fill="currentColor" aria-hidden="true"><path d="M7 5h4v14H7zM13 5h4v14h-4z"/></svg>';
+			};
+
+			pauseBtn.addEventListener('click', function () {
+				userPaused = !userPaused;
+				syncCarousel();
+			});
+			// Direct interaction pauses autoplay; the pause/play button
+			// reflects that state and can resume it.
+			var pauseForInteraction = function () {
+				if (!userPaused) {
+					userPaused = true;
+					syncCarousel();
+				}
+			};
+			track.addEventListener('pointerdown', pauseForInteraction);
+			track.addEventListener('focusin', pauseForInteraction);
+			carousel.addEventListener('pointerenter', function () {
+				hoverPaused = true;
+				syncCarousel();
+			});
+			carousel.addEventListener('pointerleave', function () {
+				hoverPaused = false;
+				syncCarousel();
+			});
+			syncCarousel();
 		}
 	}
 
@@ -251,7 +416,7 @@
 		});
 	}
 
-	/* ---------------- Image lightbox ---------------- */
+	/* ---------------- Image lightbox (mouse + keyboard) ---------------- */
 	onReady(function () {
 		var content = document.querySelector('.tb-content');
 		if (!content) {
@@ -259,23 +424,77 @@
 		}
 		var dlg = document.createElement('dialog');
 		dlg.className = 'tb-lightbox';
-		dlg.setAttribute('aria-label', '图片预览');
+		dlg.setAttribute('aria-label', t('imagePreview', '图片预览'));
 		var big = document.createElement('img');
 		big.alt = '';
 		var closeBtn = document.createElement('button');
 		closeBtn.type = 'button';
 		closeBtn.className = 'tb-icon-btn tb-lightbox-close';
-		closeBtn.setAttribute('aria-label', '关闭');
+		closeBtn.setAttribute('aria-label', t('close', '关闭'));
 		closeBtn.textContent = '✕';
 		dlg.appendChild(big);
 		dlg.appendChild(closeBtn);
 		document.body.appendChild(dlg);
 
-		closeBtn.addEventListener('click', function () { dlg.close(); });
+		var lastTrigger = null;
+
+		var closeLightbox = function () {
+			if (typeof dlg.close === 'function' && dlg.open) {
+				dlg.close(); // Fires 'close', which restores focus.
+			} else {
+				dlg.removeAttribute('open');
+				restoreFocus();
+			}
+		};
+		var restoreFocus = function () {
+			if (lastTrigger && document.contains(lastTrigger)) {
+				lastTrigger.focus();
+			}
+			lastTrigger = null;
+		};
+
+		closeBtn.addEventListener('click', closeLightbox);
 		dlg.addEventListener('click', function (e) {
 			if (e.target === dlg) {
-				dlg.close();
+				closeLightbox();
 			}
+		});
+		dlg.addEventListener('close', restoreFocus);
+		dlg.addEventListener('keydown', function (e) {
+			// Native <dialog> already closes on Esc; this covers the
+			// fallback path where showModal is unavailable.
+			if (e.key === 'Escape') {
+				e.preventDefault();
+				closeLightbox();
+			}
+		});
+
+		var openLightbox = function (img) {
+			big.src = img.currentSrc || img.src;
+			big.alt = img.alt || '';
+			lastTrigger = img;
+			if (typeof dlg.showModal === 'function') {
+				if (!dlg.open) {
+					dlg.showModal();
+				}
+			} else {
+				dlg.setAttribute('open', '');
+			}
+			closeBtn.focus();
+		};
+
+		// Make content images keyboard-reachable: focusable, announced
+		// as a button, Enter/Space opens the lightbox.
+		content.querySelectorAll('img').forEach(function (img) {
+			if (img.closest('a') || img.hasAttribute('tabindex')) {
+				return;
+			}
+			img.setAttribute('tabindex', '0');
+			img.setAttribute('role', 'button');
+			img.setAttribute(
+				'aria-label',
+				img.alt ? t('viewImage', '查看大图') + '：' + img.alt : t('viewImage', '查看大图')
+			);
 		});
 
 		content.addEventListener('click', function (e) {
@@ -283,19 +502,41 @@
 			if (!img || img.closest('a')) {
 				return;
 			}
-			big.src = img.currentSrc || img.src;
-			big.alt = img.alt || '';
-			if (typeof dlg.showModal === 'function') {
-				dlg.showModal();
+			openLightbox(img);
+		});
+		content.addEventListener('keydown', function (e) {
+			if (e.key !== 'Enter' && e.key !== ' ' && e.key !== 'Spacebar') {
+				return;
 			}
+			var img = e.target.closest ? e.target.closest('img') : null;
+			if (!img || img.closest('a') || img.getAttribute('role') !== 'button') {
+				return;
+			}
+			e.preventDefault();
+			openLightbox(img);
 		});
 	});
 
-	/* ---------------- Comment emoji panel ---------------- */
-	onReady(function () {
-		var textarea = document.getElementById('comment');
+	/* ---------------- Comment extras (emoji panel) ---------------- */
+	// Extracted so the Ajax comment submit can re-bind after it swaps
+	// in a fresh #comments section. One document-level closer is
+	// registered once and always points at the live panel.
+	var activeEmoji = null;
+	document.addEventListener('click', function (e) {
+		if (activeEmoji && !activeEmoji.wrap.contains(e.target)) {
+			activeEmoji.panel.classList.remove('is-open');
+			activeEmoji.toggle.setAttribute('aria-expanded', 'false');
+		}
+	});
+
+	function initCommentExtras(container) {
+		var scope = container && container.querySelector ? container : document;
+		var textarea = scope.querySelector('#comment');
 		if (!textarea || !textarea.closest('#commentform')) {
 			return;
+		}
+		if (textarea.parentNode.querySelector('.tb-emoji-wrap')) {
+			return; // Already bound (e.g. re-run on the same section).
 		}
 		var emojis = ['😀', '😁', '😂', '🙂', '😉', '😍', '🤔', '😅', '👍', '👏', '🙏', '🎉', '❤️', '🔥', '💯', '✅', '⭐', '🌸', '☕', '📌', '💡', '⚠️', '🐛', '🚀', '🎈', '🍀', '📷'];
 		var wrap = document.createElement('div');
@@ -304,7 +545,7 @@
 		toggle.type = 'button';
 		toggle.className = 'tb-emoji-toggle';
 		toggle.setAttribute('aria-expanded', 'false');
-		toggle.textContent = '😀 表情';
+		toggle.textContent = '😀 ' + t('emoji', '表情');
 		var panel = document.createElement('div');
 		panel.className = 'tb-emoji-panel';
 		emojis.forEach(function (emo) {
@@ -325,23 +566,26 @@
 		wrap.appendChild(toggle);
 		wrap.appendChild(panel);
 		textarea.parentNode.insertBefore(wrap, textarea);
+		activeEmoji = { wrap: wrap, panel: panel, toggle: toggle };
 
 		toggle.addEventListener('click', function () {
 			var open = panel.classList.toggle('is-open');
 			toggle.setAttribute('aria-expanded', open ? 'true' : 'false');
 		});
-		document.addEventListener('click', function (e) {
-			if (!wrap.contains(e.target)) {
-				panel.classList.remove('is-open');
-				toggle.setAttribute('aria-expanded', 'false');
-			}
-		});
+	}
+
+	onReady(function () {
+		initCommentExtras(document);
 	});
 
 	/* ---------------- Ajax comment submit (progressive enhancement) ---------------- */
+	// On any failure we NEVER fall back to a native re-submit: the
+	// comment may already be saved server-side (moderation/error page
+	// without #comments), and re-posting would duplicate it. Instead
+	// we show an error, restore the button and keep the user's input.
 	document.addEventListener('submit', function (e) {
 		var form = e.target;
-		if (!form || form.id !== 'commentform' || form.dataset.apNative === '1') {
+		if (!form || form.id !== 'commentform') {
 			return;
 		}
 		if (!window.fetch || !window.FormData || !window.DOMParser) {
@@ -351,25 +595,34 @@
 
 		var section = document.getElementById('comments');
 		var submitBtn = form.querySelector('[type="submit"]');
-		var notice = form.querySelector('.tb-comment-notice');
-		if (!notice) {
-			notice = document.createElement('p');
-			notice.className = 'tb-comment-notice';
-			notice.setAttribute('role', 'status');
-			form.insertBefore(notice, form.firstChild);
+		if (submitBtn && submitBtn.disabled) {
+			return; // Already in flight.
 		}
-		notice.textContent = '正在提交…';
+		var noticeEl = form.querySelector('.tb-comment-notice');
+		if (!noticeEl) {
+			noticeEl = document.createElement('p');
+			noticeEl.className = 'tb-comment-notice';
+			noticeEl.setAttribute('role', 'status');
+			form.insertBefore(noticeEl, form.firstChild);
+		}
+		noticeEl.classList.remove('is-error');
+		noticeEl.setAttribute('role', 'status');
+		noticeEl.textContent = t('submitting', '正在提交…');
 		if (submitBtn) {
 			submitBtn.disabled = true;
 		}
 
-		var fallback = function () {
-			notice.textContent = '';
+		var showError = function () {
+			noticeEl.classList.add('is-error');
+			noticeEl.setAttribute('role', 'alert');
+			noticeEl.textContent = t(
+				'commentError',
+				'提交失败，评论可能已经保存。请刷新页面确认后再重试，以免重复提交；你填写的内容已保留。'
+			);
 			if (submitBtn) {
 				submitBtn.disabled = false;
 			}
-			form.dataset.apNative = '1';
-			form.submit();
+			// Form fields are left untouched so the input survives.
 		};
 
 		window
@@ -379,24 +632,72 @@
 				credentials: 'same-origin',
 			})
 			.then(function (res) {
-				return res.text();
+				return res.text().then(function (html) {
+					return { html: html, url: res.url || '' };
+				});
 			})
-			.then(function (html) {
-				var doc = new DOMParser().parseFromString(html, 'text/html');
+			.then(function (result) {
+				var doc = new DOMParser().parseFromString(result.html, 'text/html');
 				var fresh = doc.getElementById('comments');
 				if (!fresh || !section) {
-					fallback();
+					showError();
 					return;
 				}
 				section.replaceWith(fresh);
 				var target = document.getElementById('comments');
-				if (target) {
-					target.scrollIntoView({ behavior: reduceMotion ? 'auto' : 'smooth', block: 'start' });
+				if (!target) {
+					return;
 				}
+				// Re-bind emoji panel etc. inside the fresh section.
+				initCommentExtras(target);
+				// Move focus to the new comment when WordPress redirected
+				// to its anchor, otherwise to the comments heading.
+				var focusEl = null;
+				var hash = '';
+				try {
+					hash = new URL(result.url, window.location.href).hash;
+				} catch (err) {}
+				if (hash && hash.length > 1) {
+					var anchored = document.getElementById(hash.slice(1));
+					if (anchored && target.contains(anchored)) {
+						focusEl = anchored;
+					}
+				}
+				if (!focusEl) {
+					focusEl = target.querySelector('.tb-section-title') || target;
+				}
+				focusEl.setAttribute('tabindex', '-1');
+				target.scrollIntoView({ behavior: reduceMotion ? 'auto' : 'smooth', block: 'start' });
+				focusEl.focus({ preventScroll: true });
 			})
 			.catch(function () {
-				fallback();
+				showError();
 			});
+	});
+
+	/* ---------------- View beacon (Ajax, once, silent) ---------------- */
+	onReady(function () {
+		var viewEl = document.querySelector('[data-tb-view]');
+		if (!viewEl || viewEl.dataset.tbViewSent === '1') {
+			return;
+		}
+		if (!window.tobpressData || !window.tobpressData.ajaxUrl || !window.fetch) {
+			return;
+		}
+		viewEl.dataset.tbViewSent = '1';
+		var body = new URLSearchParams();
+		body.set('action', 'tobpress_view');
+		body.set('post_id', viewEl.getAttribute('data-tb-view'));
+		if (window.tobpressData.nonce) {
+			body.set('_ajax_nonce', window.tobpressData.nonce);
+		}
+		fetch(window.tobpressData.ajaxUrl, {
+			method: 'POST',
+			headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+			body: body.toString(),
+			credentials: 'same-origin',
+			keepalive: true
+		}).catch(function () {});
 	});
 
 	/* ---------------- Like button ---------------- */
@@ -442,10 +743,10 @@
 	/* ---------------- Search shortcut (Ctrl/Cmd + K) ---------------- */
 	document.addEventListener('keydown', function (e) {
 		if ((e.ctrlKey || e.metaKey) && (e.key === 'k' || e.key === 'K')) {
-			var t = document.querySelector('.tb-search-toggle');
-			if (t) {
+			var tgl = document.querySelector('.tb-search-toggle');
+			if (tgl) {
 				e.preventDefault();
-				t.click();
+				tgl.click();
 			}
 		}
 	});
@@ -458,31 +759,17 @@
 		var btn = document.createElement('button');
 		btn.type = 'button';
 		btn.className = 'tb-copy-btn';
-		btn.textContent = '复制';
+		btn.textContent = t('copy', '复制');
 		btn.addEventListener('click', function () {
 			var code = pre.querySelector('code') || pre;
-			var text = code.innerText;
-			var done = function () {
-				btn.textContent = '已复制';
+			copyText(code.innerText, function () {
+				btn.textContent = t('copied', '已复制');
 				btn.classList.add('is-done');
 				setTimeout(function () {
-					btn.textContent = '复制';
+					btn.textContent = t('copy', '复制');
 					btn.classList.remove('is-done');
 				}, 2000);
-			};
-			if (navigator.clipboard && navigator.clipboard.writeText) {
-				navigator.clipboard.writeText(text).then(done, done);
-			} else {
-				var ta = document.createElement('textarea');
-				ta.value = text;
-				document.body.appendChild(ta);
-				ta.select();
-				try {
-					document.execCommand('copy');
-				} catch (err) {}
-				document.body.removeChild(ta);
-				done();
-			}
+			});
 		});
 		pre.appendChild(btn);
 	});
@@ -491,20 +778,18 @@
 	document.querySelectorAll('[data-share-copy]').forEach(function (btn) {
 		btn.addEventListener('click', function () {
 			var url = btn.getAttribute('data-share-copy');
-			var done = function () {
+			copyText(url, function () {
 				var old = btn.textContent;
-				btn.textContent = '已复制';
+				btn.textContent = t('copied', '已复制');
 				setTimeout(function () {
 					btn.textContent = old;
 				}, 2000);
-			};
-			if (navigator.clipboard && navigator.clipboard.writeText) {
-				navigator.clipboard.writeText(url).then(done, done);
-			} else {
-				done();
-			}
+			});
 		});
 	});
+	// WeChat: no third-party QR service. Copy the link and prompt the
+	// user to paste it into WeChat. The .tb-share-qr class is kept so
+	// existing styles continue to apply to the hint popover.
 	document.querySelectorAll('[data-share-wx]').forEach(function (btn) {
 		btn.addEventListener('click', function () {
 			var wrap = btn.closest('.tb-share-wx');
@@ -512,17 +797,20 @@
 			if (!pop) {
 				return;
 			}
-			var img = pop.querySelector('img');
-			if (img && !img.getAttribute('src')) {
-				img.setAttribute('src', img.getAttribute('data-qr-src'));
-			}
 			var show = pop.hasAttribute('hidden');
-			if (show) {
-				pop.removeAttribute('hidden');
-			} else {
+			if (!show) {
 				pop.setAttribute('hidden', '');
+				btn.setAttribute('aria-expanded', 'false');
+				return;
 			}
-			btn.setAttribute('aria-expanded', show ? 'true' : 'false');
+			var hint = pop.querySelector('.tb-share-wx-hint') || pop;
+			copyText(btn.getAttribute('data-share-wx'), function (ok) {
+				hint.textContent = ok
+					? t('wxCopied', '链接已复制，打开微信粘贴即可分享。')
+					: t('wxCopyFail', '复制失败，请手动复制浏览器地址栏链接到微信分享。');
+				pop.removeAttribute('hidden');
+				btn.setAttribute('aria-expanded', 'true');
+			});
 		});
 	});
 

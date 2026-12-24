@@ -33,7 +33,7 @@ $tobpress_card_style  = (string) get_theme_mod( 'tobpress_card_style', 'list' );
 				?>
 				<section class="tb-welcome" aria-label="<?php esc_attr_e( '欢迎', 'tobpress' ); ?>">
 					<?php if ( '' !== $tobpress_welcome_logo ) : ?>
-						<img class="tb-welcome-avatar" src="<?php echo esc_url( $tobpress_welcome_logo ); ?>" alt="" width="56" height="56" loading="lazy">
+						<img class="tb-welcome-avatar" src="<?php echo esc_url( $tobpress_welcome_logo ); ?>" alt="<?php echo esc_attr( get_bloginfo( 'name' ) ); ?>" width="56" height="56" loading="lazy">
 					<?php endif; ?>
 					<div class="tb-welcome-main">
 						<h2 class="tb-welcome-title"><?php echo esc_html( get_bloginfo( 'name' ) ); ?></h2>
@@ -86,7 +86,6 @@ $tobpress_card_style  = (string) get_theme_mod( 'tobpress_card_style', 'list' );
 											$tobpress_slide,
 											'tobpress-card',
 											array(
-												'alt'           => '',
 												'loading'       => 1 === $tobpress_i ? 'eager' : 'lazy',
 												'fetchpriority' => 1 === $tobpress_i ? 'high' : 'auto',
 											)

@@ -1,6 +1,7 @@
 <?php
 /**
- * Admin tool: export / import all TobPress theme mods as JSON.
+ * Admin tool: export / import TobPress theme mods as JSON
+ * (whitelisted keys only, each sanitized on the way in and out).
  * Lives under Tools → TobPress Settings Migration. Guarded by the
  * manage_options capability and nonces on both directions.
  *
@@ -23,7 +24,111 @@ function tobpress_tools_menu() {
 add_action( 'admin_menu', 'tobpress_tools_menu' );
 
 /**
- * Export: GET with a nonce streams a JSON download of all theme mods.
+ * The only theme mods export/import may touch, mapped to the same
+ * sanitize callbacks the Customizer uses (inc/customizer.php).
+ * Anything else in an imported file — nav_menu_locations, widget
+ * data, invented keys — is ignored, so importing someone else's
+ * JSON can never write unsanitized values into theme mods.
+ *
+ * @return array<string,string> Mod key => sanitize callback name.
+ */
+function tobpress_settings_whitelist() {
+	return array(
+		'tobpress_primary_color'   => 'sanitize_hex_color',
+		'tobpress_layout'          => 'tobpress_sanitize_layout',
+		'tobpress_dark_default'    => 'tobpress_sanitize_dark',
+		'tobpress_card_style'      => 'tobpress_sanitize_card_style',
+		'tobpress_show_carousel'   => 'tobpress_sanitize_bool',
+		'tobpress_show_welcome'    => 'tobpress_sanitize_bool',
+		'tobpress_mobile_tabbar'   => 'tobpress_sanitize_bool',
+		'tobpress_seo_enable'      => 'tobpress_sanitize_bool',
+		'tobpress_hero_title'      => 'tobpress_sanitize_bool',
+		'tobpress_show_comment_ua' => 'tobpress_sanitize_bool',
+		'tobpress_welcome_text'    => 'sanitize_text_field',
+		'tobpress_notice_text'     => 'sanitize_text_field',
+		'tobpress_icp_text'        => 'sanitize_text_field',
+		'tobpress_notice_url'      => 'esc_url_raw',
+		'tobpress_icp_url'         => 'esc_url_raw',
+		'tobpress_theme_url'       => 'esc_url_raw',
+		'tobpress_reward_wx'       => 'esc_url_raw',
+		'tobpress_reward_ali'      => 'esc_url_raw',
+		'tobpress_copyright_text'  => 'sanitize_textarea_field',
+		'tobpress_related_count'   => 'tobpress_sanitize_related_count',
+	);
+}
+
+/**
+ * Related-posts count: absolute integer clamped to the 0–6 range
+ * the Customizer control offers.
+ *
+ * @param mixed $value Raw value.
+ * @return int
+ */
+if ( ! function_exists( 'tobpress_sanitize_related_count' ) ) {
+	function tobpress_sanitize_related_count( $value ) {
+		return min( 6, absint( $value ) );
+	}
+}
+
+/**
+ * Sanitize one imported/exported setting value.
+ *
+ * @param string $key   Theme mod key.
+ * @param mixed  $value Raw value from the JSON payload.
+ * @return mixed Sanitized value, or null when the key is not
+ *               whitelisted or the value is invalid (e.g. a bad
+ *               hex colour) and must be skipped.
+ */
+function tobpress_sanitize_import_value( $key, $value ) {
+	$whitelist = tobpress_settings_whitelist();
+	if ( ! isset( $whitelist[ $key ] ) || is_array( $value ) || is_object( $value ) || null === $value ) {
+		return null;
+	}
+	$callback = $whitelist[ $key ];
+
+	if ( 'tobpress_sanitize_bool' === $callback ) {
+		// JSON booleans arrive as bools, but hand-edited files may
+		// carry strings; (bool) 'false' would wrongly become true.
+		if ( is_string( $value ) ) {
+			$lower = strtolower( trim( $value ) );
+			if ( in_array( $lower, array( '1', 'true', 'yes', 'on' ), true ) ) {
+				$value = true;
+			} elseif ( in_array( $lower, array( '0', 'false', 'no', 'off', '' ), true ) ) {
+				$value = false;
+			}
+		}
+		return function_exists( $callback ) ? (bool) call_user_func( $callback, $value ) : (bool) $value;
+	}
+
+	if ( 'tobpress_sanitize_related_count' === $callback ) {
+		return tobpress_sanitize_related_count( $value );
+	}
+
+	// Remaining callbacks all take a string.
+	$value = (string) $value;
+	if ( function_exists( $callback ) ) {
+		$sanitized = call_user_func( $callback, $value );
+	} elseif ( 'tobpress_sanitize_layout' === $callback ) {
+		$sanitized = in_array( $value, array( 'sidebar-right', 'no-sidebar' ), true ) ? $value : 'sidebar-right';
+	} elseif ( 'tobpress_sanitize_dark' === $callback ) {
+		$sanitized = in_array( $value, array( 'system', 'light', 'dark' ), true ) ? $value : 'system';
+	} elseif ( 'tobpress_sanitize_card_style' === $callback ) {
+		$sanitized = in_array( $value, array( 'list', 'card' ), true ) ? $value : 'list';
+	} else {
+		// Core sanitizers are always present in WordPress; this is
+		// only a defensive fallback.
+		$sanitized = trim( wp_strip_all_tags( $value ) );
+	}
+
+	if ( 'sanitize_hex_color' === $callback && ( null === $sanitized || '' === $sanitized ) ) {
+		return null;
+	}
+	return $sanitized;
+}
+
+/**
+ * Export: GET with a nonce streams a JSON download of the
+ * whitelisted TobPress theme mods.
  */
 function tobpress_tools_export() {
 	if ( ! isset( $_GET['tobpress_export'] ) ) { // phpcs:ignore WordPress.Security.NonceVerification -- verified below.
@@ -38,6 +143,18 @@ function tobpress_tools_export() {
 	if ( ! is_array( $mods ) ) {
 		$mods = array();
 	}
+	// Export only whitelisted keys (never nav_menu_locations and
+	// friends), sanitized the same way import would sanitize them.
+	$export_mods = array();
+	foreach ( tobpress_settings_whitelist() as $key => $callback ) {
+		if ( array_key_exists( $key, $mods ) ) {
+			$sanitized = tobpress_sanitize_import_value( $key, $mods[ $key ] );
+			if ( null !== $sanitized ) {
+				$export_mods[ $key ] = $sanitized;
+			}
+		}
+	}
+	$mods = $export_mods;
 	$payload = array(
 		'theme'    => 'tobpress',
 		'version'  => TOBPRESS_VERSION,
@@ -73,10 +190,14 @@ function tobpress_tools_import() {
 			if ( ! is_string( $key ) || '' === $key ) {
 				continue;
 			}
-			if ( is_scalar( $value ) || is_array( $value ) ) {
-				set_theme_mod( $key, $value );
-				$count++;
+			// Whitelist + per-key sanitize; unknown keys and invalid
+			// values come back null and are skipped, never written.
+			$sanitized = tobpress_sanitize_import_value( $key, $value );
+			if ( null === $sanitized ) {
+				continue;
 			}
+			set_theme_mod( $key, $sanitized );
+			$count++;
 		}
 	}
 

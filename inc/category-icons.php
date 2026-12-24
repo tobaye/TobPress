@@ -89,7 +89,7 @@ function tobpress_cat_default_rules() {
 	return array(
 		array( array( '魔方', 'mofang', 'rubik', 'cube' ), 'cube', '#8b5cf6' ),
 		array( array( '软件', '应用', 'app', 'soft' ), 'app', '#ff8a3d' ),
-		array( array( '技术', '教程', '开发', '编程', 'tech', 'code' ), 'code', '#2f7fe0' ),
+		array( array( '技术', '教程', '开发', '编程', 'tech', 'code' ), 'code', '#1f6fd0' ),
 		array( array( '资源', '下载', 'resource', 'download' ), 'gift', '#1faa6b' ),
 		array( array( '说说', '随笔', '日常', '日记', 'shuoshuo', 'talk' ), 'chat', '#ff6b9d' ),
 		array( array( '音乐', 'music' ), 'music', '#e05252' ),
@@ -107,7 +107,7 @@ function tobpress_cat_default_rules() {
  * @return string[]
  */
 function tobpress_cat_palette() {
-	return array( '#2f7fe0', '#1faa6b', '#ff8a3d', '#ff6b9d', '#8b5cf6', '#0ea5e9', '#e05252' );
+	return array( '#1f6fd0', '#1faa6b', '#ff8a3d', '#ff6b9d', '#8b5cf6', '#0ea5e9', '#e05252' );
 }
 
 /**
@@ -249,7 +249,7 @@ function tobpress_cat_add_form_fields() {
 	</div>
 	<div class="form-field term-tobpress-color-wrap">
 		<label for="tobpress_cat_color"><?php esc_html_e( '分类颜色（TobPress）', 'tobpress' ); ?></label>
-		<input type="text" name="tobpress_cat_color" id="tobpress_cat_color" value="" placeholder="#2f7fe0" pattern="^#([0-9a-fA-F]{6})$">
+		<input type="text" name="tobpress_cat_color" id="tobpress_cat_color" value="" placeholder="#1f6fd0" pattern="^#([0-9a-fA-F]{6})$">
 		<p><?php esc_html_e( '十六进制颜色，如 #ff8a3d；留空则按分类名自动配色。', 'tobpress' ); ?></p>
 	</div>
 	<?php

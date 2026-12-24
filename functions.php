@@ -13,7 +13,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 	exit;
 }
 
-define( 'TOBPRESS_VERSION', '1.2.0' );
+define( 'TOBPRESS_VERSION', '1.2.1' );
 
 /**
  * Theme setup.
@@ -80,6 +80,31 @@ function tobpress_enqueue() {
 		tobpress_asset_ver( '/assets/js/tobpress.js' ),
 		true
 	);
+	// UI strings for tobpress.js. Kept separate from tobpressData
+	// (Ajax endpoint + nonce, localized in inc/stats.php).
+	wp_localize_script(
+		'tobpress-main',
+		'tobpressI18n',
+		array(
+			'submitting'       => __( '正在提交…', 'tobpress' ),
+			'commentError'     => __( '提交失败，评论可能已经保存。请刷新页面确认后再重试，以免重复提交；你填写的内容已保留。', 'tobpress' ),
+			'emoji'            => __( '表情', 'tobpress' ),
+			'copy'             => __( '复制', 'tobpress' ),
+			'copied'           => __( '已复制', 'tobpress' ),
+			'close'            => __( '关闭', 'tobpress' ),
+			'imagePreview'     => __( '图片预览', 'tobpress' ),
+			'viewImage'        => __( '查看大图', 'tobpress' ),
+			'carouselPause'    => __( '暂停轮播', 'tobpress' ),
+			'carouselPlay'     => __( '播放轮播', 'tobpress' ),
+			'menuOpen'         => __( '打开菜单', 'tobpress' ),
+			'menuClose'        => __( '关闭菜单', 'tobpress' ),
+			'themeModeSystem'  => __( '切换深色模式（当前：跟随系统）', 'tobpress' ),
+			'themeModeLight'   => __( '切换深色模式（当前：浅色）', 'tobpress' ),
+			'themeModeDark'    => __( '切换深色模式（当前：深色）', 'tobpress' ),
+			'wxCopied'         => __( '链接已复制，打开微信粘贴即可分享。', 'tobpress' ),
+			'wxCopyFail'       => __( '复制失败，请手动复制浏览器地址栏链接到微信分享。', 'tobpress' ),
+		)
+	);
 	if ( is_singular() && comments_open() && get_option( 'thread_comments' ) ) {
 		wp_enqueue_script( 'comment-reply' );
 	}
@@ -123,15 +148,22 @@ add_action( 'wp_enqueue_scripts', 'tobpress_enqueue' );
  * dark-mode boot script, early in <head>.
  */
 function tobpress_head_bits() {
-	$color = sanitize_hex_color( get_theme_mod( 'tobpress_primary_color', '#2f7fe0' ) );
+	// #1f6fd0 on white is 4.95:1, meeting WCAG AA for normal text.
+	$color = sanitize_hex_color( get_theme_mod( 'tobpress_primary_color', '#1f6fd0' ) );
 	if ( ! $color ) {
-		$color = '#2f7fe0';
+		$color = '#1f6fd0';
 	}
 	echo '<style id="tobpress-vars">:root{--tb-primary:' . esc_html( $color ) . ';}</style>' . "\n";
 
 	$default = get_theme_mod( 'tobpress_dark_default', 'system' );
+	if ( ! in_array( $default, array( 'system', 'light', 'dark' ), true ) ) {
+		$default = 'system';
+	}
+	// data-theme carries the resolved light/dark value for CSS;
+	// data-theme-mode keeps the raw three-state choice for the toggle.
 	echo '<script>(function(){try{var t=localStorage.getItem("tobpress-theme");'
-		. 'if(!t){t="' . esc_js( $default ) . '";}'
+		. 'if(t!=="system"&&t!=="light"&&t!=="dark"){t="' . esc_js( $default ) . '";}'
+		. 'document.documentElement.setAttribute("data-theme-mode",t);'
 		. 'if(t==="system"){t=window.matchMedia("(prefers-color-scheme: dark)").matches?"dark":"light";}'
 		. 'document.documentElement.setAttribute("data-theme",t);}catch(e){}})();</script>' . "\n";
 }
@@ -168,14 +200,21 @@ function tobpress_sidebars() {
 add_action( 'widgets_init', 'tobpress_sidebars' );
 
 /**
- * Excerpt tweaks.
+ * Excerpt tweaks — front-end cards only; admin screens and feeds
+ * keep the WordPress defaults.
  */
 function tobpress_excerpt_length( $length ) {
+	if ( is_admin() || is_feed() ) {
+		return $length;
+	}
 	return 42;
 }
 add_filter( 'excerpt_length', 'tobpress_excerpt_length' );
 
 function tobpress_excerpt_more( $more ) {
+	if ( is_admin() || is_feed() ) {
+		return $more;
+	}
 	return '…';
 }
 add_filter( 'excerpt_more', 'tobpress_excerpt_more' );
@@ -188,3 +227,4 @@ require get_template_directory() . '/inc/seo.php';
 require get_template_directory() . '/inc/shortcodes.php';
 require get_template_directory() . '/inc/tools.php';
 require get_template_directory() . '/inc/stats.php';
+require get_template_directory() . '/inc/updater.php';

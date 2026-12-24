@@ -21,55 +21,89 @@ function tobpress_seo_enabled() {
 	if ( ! get_theme_mod( 'tobpress_seo_enable', true ) ) {
 		return false;
 	}
-	// Yield to dedicated SEO plugins.
-	if ( defined( 'WPSEO_VERSION' ) || defined( 'RANK_MATH_VERSION' ) || defined( 'AIOSEO_VERSION' ) ) {
-		return false;
+	// Yield to dedicated SEO plugins (Yoast, Rank Math, All in One
+	// SEO, SEOPress, The SEO Framework, Slim SEO).
+	$seo_plugins = array(
+		'WPSEO_VERSION',
+		'RANK_MATH_VERSION',
+		'AIOSEO_VERSION',
+		'SEOPRESS_VERSION',
+		'THE_SEO_FRAMEWORK_VERSION',
+		'SLIM_SEO_VER',
+	);
+	foreach ( $seo_plugins as $constant ) {
+		if ( defined( $constant ) ) {
+			return false;
+		}
 	}
 	return true;
 }
 
 /**
  * Canonical URL for the current view ('' when none applies).
+ * Paginated views canonicalize to their own page, not page 1.
  */
 function tobpress_seo_canonical() {
+	$url = '';
 	if ( is_singular() ) {
-		$url = get_permalink();
-		return $url ? $url : '';
+		$permalink = get_permalink();
+		$url       = $permalink ? $permalink : '';
+		// Multi-page posts use the "page" query var, not "paged".
+		$page = (int) get_query_var( 'page' );
+		if ( $url && $page > 1 ) {
+			$url = get_option( 'permalink_structure' )
+				? trailingslashit( $url ) . $page . '/'
+				: add_query_arg( 'page', $page, $url );
+		}
+		return $url;
 	}
 	if ( is_front_page() || is_home() ) {
-		return home_url( '/' );
-	}
-	if ( is_category() || is_tag() || is_tax() ) {
+		$url = home_url( '/' );
+	} elseif ( is_category() || is_tag() || is_tax() ) {
 		$term = get_queried_object();
 		if ( $term && isset( $term->term_id ) ) {
-			$url = get_term_link( $term );
-			return is_wp_error( $url ) ? '' : $url;
+			$term_link = get_term_link( $term );
+			$url       = is_wp_error( $term_link ) ? '' : $term_link;
 		}
+	} elseif ( is_author() ) {
+		$url = get_author_posts_url( get_queried_object_id() );
+	} elseif ( is_post_type_archive() ) {
+		$archive_link = get_post_type_archive_link( get_query_var( 'post_type' ) );
+		$url          = $archive_link ? $archive_link : '';
 	}
-	if ( is_author() ) {
-		return get_author_posts_url( get_queried_object_id() );
+	$paged = (int) get_query_var( 'paged' );
+	if ( $url && $paged > 1 ) {
+		// Same shape get_pagenum_link() builds, but anchored on the
+		// canonical base so stray query args never leak into it.
+		$url = get_option( 'permalink_structure' )
+			? trailingslashit( $url ) . 'page/' . $paged . '/'
+			: add_query_arg( 'paged', $paged, $url );
 	}
-	if ( is_post_type_archive() ) {
-		$url = get_post_type_archive_link( get_query_var( 'post_type' ) );
-		return $url ? $url : '';
-	}
-	return '';
+	return $url;
 }
 
 function tobpress_seo_description() {
 	if ( is_singular() ) {
 		$post = get_queried_object();
+		// Hidden-content blocks (and their passwords) must never end
+		// up in the meta description.
+		$strip_hidden = function_exists( 'tobpress_strip_hidden_content' );
 		if ( $post ) {
 			$custom_desc = trim( (string) get_post_meta( $post->ID, '_tobpress_seo_desc', true ) );
+			if ( $strip_hidden ) {
+				$custom_desc = trim( tobpress_strip_hidden_content( $custom_desc ) );
+			}
 			if ( '' !== $custom_desc ) {
 				return $custom_desc;
 			}
 		}
 		if ( $post && ! empty( $post->post_excerpt ) ) {
-			return wp_trim_words( wp_strip_all_tags( $post->post_excerpt ), 40, '' );
+			$excerpt = $strip_hidden ? tobpress_strip_hidden_content( $post->post_excerpt ) : $post->post_excerpt;
+			return wp_trim_words( wp_strip_all_tags( strip_shortcodes( $excerpt ) ), 40, '' );
 		}
 		if ( $post ) {
-			return wp_trim_words( wp_strip_all_tags( strip_shortcodes( $post->post_content ) ), 40, '' );
+			$content = $strip_hidden ? tobpress_strip_hidden_content( $post->post_content ) : $post->post_content;
+			return wp_trim_words( wp_strip_all_tags( strip_shortcodes( $content ) ), 40, '' );
 		}
 	}
 	if ( is_category() || is_tag() || is_tax() ) {
@@ -99,8 +133,10 @@ function tobpress_seo_output() {
 	}
 
 	$title = wp_get_document_title();
-	$url   = is_singular() ? get_permalink() : home_url( '/' );
-	$type  = is_singular( 'post' ) ? 'article' : 'website';
+	// og:url follows the canonical (archive/paginated pages point at
+	// themselves, not at the homepage).
+	$url  = $canonical ? $canonical : ( is_singular() ? get_permalink() : home_url( '/' ) );
+	$type = is_singular( 'post' ) ? 'article' : 'website';
 	echo '<meta property="og:type" content="' . esc_attr( $type ) . '">' . "\n";
 	echo '<meta property="og:title" content="' . esc_attr( $title ) . '">' . "\n";
 	echo '<meta property="og:url" content="' . esc_url( $url ) . '">' . "\n";
@@ -108,11 +144,26 @@ function tobpress_seo_output() {
 	if ( $desc ) {
 		echo '<meta property="og:description" content="' . esc_attr( $desc ) . '">' . "\n";
 	}
+	$image = null;
 	if ( is_singular() && has_post_thumbnail() ) {
-		$img = get_the_post_thumbnail_url( get_queried_object_id(), 'large' );
-		if ( $img ) {
-			echo '<meta property="og:image" content="' . esc_url( $img ) . '">' . "\n";
+		$image = wp_get_attachment_image_src( get_post_thumbnail_id( get_queried_object_id() ), 'large' );
+		if ( $image ) {
+			echo '<meta property="og:image" content="' . esc_url( $image[0] ) . '">' . "\n";
+			if ( ! empty( $image[1] ) ) {
+				echo '<meta property="og:image:width" content="' . esc_attr( $image[1] ) . '">' . "\n";
+			}
+			if ( ! empty( $image[2] ) ) {
+				echo '<meta property="og:image:height" content="' . esc_attr( $image[2] ) . '">' . "\n";
+			}
 		}
+	}
+	echo '<meta name="twitter:card" content="' . ( $image ? 'summary_large_image' : 'summary' ) . '">' . "\n";
+	echo '<meta name="twitter:title" content="' . esc_attr( $title ) . '">' . "\n";
+	if ( $desc ) {
+		echo '<meta name="twitter:description" content="' . esc_attr( $desc ) . '">' . "\n";
+	}
+	if ( $image ) {
+		echo '<meta name="twitter:image" content="' . esc_url( $image[0] ) . '">' . "\n";
 	}
 
 	if ( is_singular( 'post' ) ) {
@@ -136,7 +187,9 @@ function tobpress_seo_output() {
 		if ( $desc ) {
 			$data['description'] = $desc;
 		}
-		echo '<script type="application/ld+json">' . wp_json_encode( $data ) . '</script>' . "\n";
+		// HEX flags keep a title/author containing "</script>" from
+		// breaking out of the JSON-LD block.
+		echo '<script type="application/ld+json">' . wp_json_encode( $data, JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT ) . '</script>' . "\n";
 	}
 }
 add_action( 'wp_head', 'tobpress_seo_output', 5 );

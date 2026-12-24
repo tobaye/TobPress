@@ -23,6 +23,8 @@ $tobpress_has_sidebar = is_active_sidebar( 'sidebar-main' ) && 'no-sidebar' !== 
 				the_post();
 				?>
 				<article id="post-<?php the_ID(); ?>" <?php post_class( 'tb-article' ); ?>>
+					<?php // View beacon target: tobpress.js POSTs action=tobpress_view once when present. ?>
+					<span data-tb-view="<?php echo esc_attr( get_the_ID() ); ?>" hidden></span>
 					<?php tobpress_breadcrumb(); ?>
 
 					<?php $tobpress_hero = get_theme_mod( 'tobpress_hero_title', false ) && has_post_thumbnail(); ?>
@@ -33,7 +35,7 @@ $tobpress_has_sidebar = is_active_sidebar( 'sidebar-main' ) && 'no-sidebar' !== 
 
 					<?php if ( has_post_thumbnail() && ! $tobpress_hero ) : ?>
 						<figure class="tb-featured">
-							<?php the_post_thumbnail( 'large', array( 'fetchpriority' => 'high', 'alt' => '' ) ); ?>
+							<?php the_post_thumbnail( 'large', array( 'fetchpriority' => 'high' ) ); ?>
 						</figure>
 					<?php endif; ?>
 
@@ -151,10 +153,10 @@ $tobpress_has_sidebar = is_active_sidebar( 'sidebar-main' ) && 'no-sidebar' !== 
 							<p class="tb-reward-text"><?php esc_html_e( '如果这篇文章对你有帮助，欢迎打赏支持。', 'tobpress' ); ?></p>
 							<div class="tb-reward-codes">
 								<?php if ( $tobpress_reward_wx ) : ?>
-									<figure><img loading="lazy" src="<?php echo esc_url( $tobpress_reward_wx ); ?>" alt="<?php esc_attr_e( '微信收款码', 'tobpress' ); ?>"><figcaption><?php esc_html_e( '微信', 'tobpress' ); ?></figcaption></figure>
+									<figure><img loading="lazy" width="160" height="160" src="<?php echo esc_url( $tobpress_reward_wx ); ?>" alt="<?php esc_attr_e( '微信收款码', 'tobpress' ); ?>"><figcaption><?php esc_html_e( '微信', 'tobpress' ); ?></figcaption></figure>
 								<?php endif; ?>
 								<?php if ( $tobpress_reward_ali ) : ?>
-									<figure><img loading="lazy" src="<?php echo esc_url( $tobpress_reward_ali ); ?>" alt="<?php esc_attr_e( '支付宝收款码', 'tobpress' ); ?>"><figcaption><?php esc_html_e( '支付宝', 'tobpress' ); ?></figcaption></figure>
+									<figure><img loading="lazy" width="160" height="160" src="<?php echo esc_url( $tobpress_reward_ali ); ?>" alt="<?php esc_attr_e( '支付宝收款码', 'tobpress' ); ?>"><figcaption><?php esc_html_e( '支付宝', 'tobpress' ); ?></figcaption></figure>
 								<?php endif; ?>
 							</div>
 						</dialog>

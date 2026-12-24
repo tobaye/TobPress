@@ -8,6 +8,7 @@
  * [tobpress_download url="…" name="…"]
  * [tobpress_login]…[/tobpress_login]   content for logged-in users
  * [tobpress_reply]…[/tobpress_reply]   content after commenting
+ * [tobpress_pass pwd="…"]…[/tobpress_pass]   content behind a password
  *
  * Original implementations on the native shortcode API.
  *
@@ -70,7 +71,112 @@ function tobpress_shortcode_download( $atts ) {
 }
 add_shortcode( 'tobpress_download', 'tobpress_shortcode_download' );
 
+/* ------------------------------------------------------------------
+ * Hidden content must not leak through secondary channels. The three
+ * gated shortcodes keep their inner text (and, for tobpress_pass, the
+ * password itself) in post_content, so anything that republishes the
+ * raw or lightly processed text — REST responses, excerpts, feeds,
+ * SEO descriptions — has to strip those blocks first.
+ * ------------------------------------------------------------------ */
+
+/**
+ * Remove [tobpress_pass], [tobpress_login] and [tobpress_reply]
+ * blocks together with their inner text.
+ *
+ * Tag tokens are found with a regex (quoted attribute values may
+ * contain "]"), then a depth counter drops everything between an
+ * opening tag and its matching close, so nested blocks — including
+ * nested blocks of the same name — are removed whole. A block that
+ * is never closed is dropped through the end of the string, and a
+ * stray closing tag is dropped on its own. Self-closing tags
+ * ([tobpress_pass pwd="x" /]) drop only the tag itself.
+ *
+ * @param string $content Raw or rendered content.
+ * @return string Content with hidden blocks removed.
+ */
+function tobpress_strip_hidden_content( $content ) {
+	$content = (string) $content;
+	if ( '' === $content || false === strpos( $content, 'tobpress_' ) ) {
+		return $content;
+	}
+	$pattern = '/\[(\/?)(tobpress_pass|tobpress_login|tobpress_reply)\b(?:[^\]"\'\/]|\/(?!\])|"[^"]*"|\'[^\']*\')*(\/?)\]/';
+	if ( ! preg_match_all( $pattern, $content, $matches, PREG_OFFSET_CAPTURE ) ) {
+		return $content;
+	}
+	$out   = '';
+	$pos   = 0;
+	$depth = 0;
+	foreach ( $matches[0] as $i => $match ) {
+		$tag    = $match[0];
+		$offset = $match[1];
+		if ( 0 === $depth ) {
+			$out .= substr( $content, $pos, $offset - $pos );
+		}
+		if ( '/' === $matches[1][ $i ][0] ) {
+			// Closing tag: leave the block, or drop a stray closer.
+			if ( $depth > 0 ) {
+				$depth--;
+			}
+		} elseif ( '/' !== $matches[3][ $i ][0] ) {
+			$depth++;
+		}
+		$pos = $offset + strlen( $tag );
+	}
+	if ( 0 === $depth ) {
+		$out .= substr( $content, $pos );
+	}
+	// Unclosed block: the remainder stays dropped.
+	return $out;
+}
+
+/**
+ * Strip hidden blocks from excerpts and feed output.
+ *
+ * @param string $text Excerpt or feed content.
+ * @return string
+ */
+function tobpress_strip_hidden_filter( $text ) {
+	return tobpress_strip_hidden_content( $text );
+}
+add_filter( 'get_the_excerpt', 'tobpress_strip_hidden_filter' );
+add_filter( 'the_content_feed', 'tobpress_strip_hidden_filter' );
+add_filter( 'the_excerpt_rss', 'tobpress_strip_hidden_filter' );
+
+/**
+ * Strip hidden blocks from REST post/page responses, so the raw
+ * content (passwords included) is not readable via /wp-json/.
+ * Users who can edit the post keep the original text, otherwise
+ * the block editor could no longer load it.
+ *
+ * @param WP_REST_Response $response REST response object.
+ * @param WP_Post          $post     Post being prepared.
+ * @param WP_REST_Request  $request  Current request.
+ * @return WP_REST_Response
+ */
+function tobpress_rest_strip_hidden_content( $response, $post, $request ) {
+	if ( is_user_logged_in() && isset( $post->ID ) && current_user_can( 'edit_post', $post->ID ) ) {
+		return $response;
+	}
+	if ( ! isset( $response->data ) || ! is_array( $response->data ) ) {
+		return $response;
+	}
+	foreach ( array( 'content', 'excerpt' ) as $field ) {
+		foreach ( array( 'raw', 'rendered' ) as $part ) {
+			if ( isset( $response->data[ $field ][ $part ] ) && is_string( $response->data[ $field ][ $part ] ) ) {
+				$response->data[ $field ][ $part ] = tobpress_strip_hidden_content( $response->data[ $field ][ $part ] );
+			}
+		}
+	}
+	return $response;
+}
+add_filter( 'rest_prepare_post', 'tobpress_rest_strip_hidden_content', 10, 3 );
+add_filter( 'rest_prepare_page', 'tobpress_rest_strip_hidden_content', 10, 3 );
+
 function tobpress_shortcode_login( $atts, $content = '' ) {
+	if ( is_feed() ) {
+		// Feeds are redistributed and cached; never embed gated text.
+		return '';
+	}
 	if ( is_user_logged_in() ) {
 		return do_shortcode( (string) $content );
 	}
@@ -86,8 +192,45 @@ function tobpress_shortcode_login( $atts, $content = '' ) {
 add_shortcode( 'tobpress_login', 'tobpress_shortcode_login' );
 
 /**
- * Has the current visitor (account or remembered commenter e-mail)
- * already commented on the current post?
+ * HMAC proving the server saw an approved comment from $email on
+ * $post_id. The plain comment_author_email cookie is never trusted:
+ * anyone can forge it with a commenter's address.
+ */
+function tobpress_commented_token( $post_id, $email ) {
+	return hash_hmac( 'sha256', (int) $post_id . '|' . strtolower( (string) $email ), wp_salt() );
+}
+
+/**
+ * Issue the reply-unlock cookie when a comment is approved on
+ * submission. Cookies are only issued for comments approved right
+ * away — issuing one for a held/spam comment would let a visitor
+ * claim any commenter's e-mail and unlock with their history.
+ * A comment approved later from moderation does not set the cookie;
+ * the visitor can comment again or log in.
+ *
+ * @param int   $comment_id       New comment ID.
+ * @param int   $comment_approved 1 if approved, 0 if held, 'spam'.
+ * @param array $commentdata      Submitted comment data.
+ */
+function tobpress_issue_commented_cookie( $comment_id, $comment_approved, $commentdata ) {
+	if ( 1 !== (int) $comment_approved || headers_sent() ) {
+		return;
+	}
+	$post_id = isset( $commentdata['comment_post_ID'] ) ? (int) $commentdata['comment_post_ID'] : 0;
+	$email   = isset( $commentdata['comment_author_email'] ) ? sanitize_email( $commentdata['comment_author_email'] ) : '';
+	if ( ! $post_id || ! $email ) {
+		return;
+	}
+	$value = rtrim( strtr( base64_encode( $email ), '+/', '-_' ), '=' ) . '.' . tobpress_commented_token( $post_id, $email );
+	setcookie( 'tobpress_commented_' . $post_id, $value, time() + 30 * DAY_IN_SECONDS, COOKIEPATH, COOKIE_DOMAIN, is_ssl(), true );
+}
+add_action( 'comment_post', 'tobpress_issue_commented_cookie', 10, 3 );
+
+/**
+ * Has the current visitor already left an approved comment on the
+ * current post? Logged-in users are checked by account; guests must
+ * present the server-issued HMAC cookie (see above) and the e-mail
+ * inside it must still have an approved comment on the post.
  */
 function tobpress_visitor_has_commented( $post_id ) {
 	if ( is_user_logged_in() ) {
@@ -97,28 +240,37 @@ function tobpress_visitor_has_commented( $post_id ) {
 				'user_id' => get_current_user_id(),
 				'number'  => 1,
 				'count'   => true,
-				'status'  => 'all',
+				'status'  => 'approve',
 			)
 		);
 		return (int) $found > 0;
 	}
-	$cookie = 'comment_author_email_' . COOKIEHASH;
-	if ( isset( $_COOKIE[ $cookie ] ) ) { // phpcs:ignore WordPress.Security.ValidatedSanitizedInput -- sanitized on the next line.
-		$email = sanitize_email( wp_unslash( $_COOKIE[ $cookie ] ) ); // phpcs:ignore WordPress.Security.ValidatedSanitizedInput
-		if ( $email ) {
-			$found = get_comments(
-				array(
-					'post_id'      => $post_id,
-					'author_email' => $email,
-					'number'       => 1,
-					'count'        => true,
-					'status'       => 'all',
-				)
-			);
-			return (int) $found > 0;
-		}
+	$cookie = 'tobpress_commented_' . (int) $post_id;
+	if ( ! isset( $_COOKIE[ $cookie ] ) || ! is_string( $_COOKIE[ $cookie ] ) ) { // phpcs:ignore WordPress.Security.ValidatedSanitizedInput -- parsed and HMAC-checked below.
+		return false;
 	}
-	return false;
+	$parts = explode( '.', wp_unslash( $_COOKIE[ $cookie ] ), 2 ); // phpcs:ignore WordPress.Security.ValidatedSanitizedInput
+	if ( 2 !== count( $parts ) ) {
+		return false;
+	}
+	$email = base64_decode( strtr( $parts[0], '-_', '+/' ), true );
+	if ( false === $email ) {
+		return false;
+	}
+	$email = sanitize_email( $email );
+	if ( ! $email || ! hash_equals( tobpress_commented_token( $post_id, $email ), $parts[1] ) ) {
+		return false;
+	}
+	$found = get_comments(
+		array(
+			'post_id'      => $post_id,
+			'author_email' => $email,
+			'number'       => 1,
+			'count'        => true,
+			'status'       => 'approve',
+		)
+	);
+	return (int) $found > 0;
 }
 
 function tobpress_shortcode_reply( $atts, $content = '' ) {
@@ -138,8 +290,11 @@ add_shortcode( 'tobpress_reply', 'tobpress_shortcode_reply' );
 /* ------------------------------------------------------------------
  * Password-visible content: [tobpress_pass pwd="1234"]...[/tobpress_pass]
  * The unlock form posts back to the same article; tobpress_pass_unlock()
- * verifies against every password used on that post and sets an
- * HMAC cookie per post, so several blocks can share one unlock.
+ * verifies against every password used on that post and stores an
+ * HMAC token per unlocked password in one cookie (comma-separated,
+ * capped at 10), so blocks with different passwords on the same
+ * post stay unlocked independently. Failed attempts are rate
+ * limited per IP + post via a transient.
  * ------------------------------------------------------------------ */
 
 function tobpress_pass_token( $post_id, $pwd ) {
@@ -151,24 +306,34 @@ function tobpress_shortcode_pass( $atts, $content = '' ) {
 		return '';
 	}
 	$atts    = shortcode_atts( array( 'pwd' => '' ), $atts, 'tobpress_pass' );
-	$pwd     = (string) $atts['pwd'];
+	// The editor may store the password entity-encoded (pwd="a&amp;b");
+	// decode so the token matches the one issued at unlock time.
+	$pwd     = html_entity_decode( (string) $atts['pwd'], ENT_QUOTES, 'UTF-8' );
 	$post_id = (int) get_the_ID();
 	if ( '' === $pwd || ! $post_id ) {
 		return '';
 	}
 	$cookie = 'tobpress_pass_' . $post_id;
-	if ( isset( $_COOKIE[ $cookie ] ) && is_string( $_COOKIE[ $cookie ] ) && hash_equals( tobpress_pass_token( $post_id, $pwd ), $_COOKIE[ $cookie ] ) ) { // phpcs:ignore WordPress.Security.ValidatedSanitizedInput
-		return do_shortcode( (string) $content );
+	if ( isset( $_COOKIE[ $cookie ] ) && is_string( $_COOKIE[ $cookie ] ) ) { // phpcs:ignore WordPress.Security.ValidatedSanitizedInput -- tokens compared with hash_equals below.
+		$expected = tobpress_pass_token( $post_id, $pwd );
+		foreach ( explode( ',', wp_unslash( $_COOKIE[ $cookie ] ) ) as $token ) { // phpcs:ignore WordPress.Security.ValidatedSanitizedInput
+			if ( hash_equals( $expected, trim( $token ) ) ) {
+				return do_shortcode( (string) $content );
+			}
+		}
 	}
-	$failed = isset( $_GET['tb_pass_err'] ) && '1' === (string) $_GET['tb_pass_err']; // phpcs:ignore WordPress.Security.ValidatedSanitizedInput
-	$html   = '<form class="tb-pass-form" method="post" action="' . esc_url( get_permalink( $post_id ) ) . '">'
+	$err  = isset( $_GET['tb_pass_err'] ) ? sanitize_key( wp_unslash( $_GET['tb_pass_err'] ) ) : ''; // phpcs:ignore WordPress.Security.ValidatedSanitizedInput
+	$html = '<form class="tb-pass-form" method="post" action="' . esc_url( get_permalink( $post_id ) ) . '">'
+		. wp_nonce_field( 'tobpress_pass_unlock_' . $post_id, '_wpnonce', false, false )
 		. '<p class="tb-pass-hint">' . esc_html__( '此内容需密码查看，请输入密码：', 'tobpress' ) . '</p>'
 		. '<p class="tb-pass-row">'
 		. '<input type="password" name="tobpress_pass_try" autocomplete="off" required>'
 		. '<input type="hidden" name="tobpress_pass_post" value="' . $post_id . '">'
 		. '<button type="submit">' . esc_html__( '查看', 'tobpress' ) . '</button>'
 		. '</p>';
-	if ( $failed ) {
+	if ( '2' === $err ) {
+		$html .= '<p class="tb-pass-error">' . esc_html__( '尝试次数过多，请稍后再试。', 'tobpress' ) . '</p>';
+	} elseif ( '1' === $err ) {
 		$html .= '<p class="tb-pass-error">' . esc_html__( '密码不正确，请重试。', 'tobpress' ) . '</p>';
 	}
 	$html .= '</form>';
@@ -181,21 +346,80 @@ function tobpress_pass_unlock() {
 		return;
 	}
 	$post_id = (int) $_POST['tobpress_pass_post']; // phpcs:ignore WordPress.Security.ValidatedSanitizedInput
-	$try     = sanitize_text_field( wp_unslash( $_POST['tobpress_pass_try'] ) ); // phpcs:ignore WordPress.Security.ValidatedSanitizedInput
 	$post    = get_post( $post_id );
 	if ( ! $post ) {
 		return;
 	}
+	// Never let passwords of drafts/private posts be probed: only
+	// published posts, or posts the current user may read anyway.
+	if ( 'publish' !== $post->post_status && ! current_user_can( 'read_post', $post_id ) ) {
+		return;
+	}
 	$target = get_permalink( $post_id );
-	if ( preg_match_all( '/\[tobpress_pass[^\]]*?pwd=["\']([^"\']+)["\']/', (string) $post->post_content, $m ) ) {
-		foreach ( $m[1] as $pwd ) {
-			if ( hash_equals( (string) $pwd, $try ) ) {
-				setcookie( 'tobpress_pass_' . $post_id, tobpress_pass_token( $post_id, $pwd ), time() + 30 * DAY_IN_SECONDS, COOKIEPATH, COOKIE_DOMAIN, is_ssl(), true );
+	if ( ! $target ) {
+		$target = home_url( '/' );
+	}
+	if ( ! isset( $_POST['_wpnonce'] ) || ! wp_verify_nonce( sanitize_text_field( wp_unslash( $_POST['_wpnonce'] ) ), 'tobpress_pass_unlock_' . $post_id ) ) { // phpcs:ignore WordPress.Security.ValidatedSanitizedInput
+		wp_safe_redirect( add_query_arg( 'tb_pass_err', '1', $target ) );
+		exit;
+	}
+
+	// Rate limit: 5 failures per IP + post lock further tries for
+	// 10 minutes (each failure refreshes the window).
+	$ip       = isset( $_SERVER['REMOTE_ADDR'] ) ? sanitize_text_field( wp_unslash( $_SERVER['REMOTE_ADDR'] ) ) : ''; // phpcs:ignore WordPress.Security.ValidatedSanitizedInput
+	$fail_key = 'tobpress_pass_fail_' . md5( $ip . '|' . $post_id );
+	$fails    = (int) get_transient( $fail_key );
+	if ( $fails >= 5 ) {
+		wp_safe_redirect( add_query_arg( 'tb_pass_err', '2', $target ) );
+		exit;
+	}
+
+	// Compare the password verbatim (only unslashed): passwords may
+	// contain spaces or characters sanitize_text_field would alter.
+	$try = is_string( $_POST['tobpress_pass_try'] ) ? wp_unslash( $_POST['tobpress_pass_try'] ) : ''; // phpcs:ignore WordPress.Security.ValidatedSanitizedInput
+
+	// Extract every password used on the post. Quoted values may
+	// contain spaces; single, double and unquoted forms all work,
+	// and entity-encoded passwords are decoded before comparing.
+	$pattern = '/\[tobpress_pass\b[^\]]*?\bpwd\s*=\s*(?:"([^"]*)"|\'([^\']*)\'|([^\s\]]+))/i';
+	if ( preg_match_all( $pattern, (string) $post->post_content, $m, PREG_SET_ORDER ) ) {
+		foreach ( $m as $match ) {
+			$pwd = '';
+			for ( $i = 1; $i <= 3; $i++ ) {
+				if ( isset( $match[ $i ] ) && '' !== $match[ $i ] ) {
+					$pwd = $match[ $i ];
+					break;
+				}
+			}
+			$pwd = html_entity_decode( $pwd, ENT_QUOTES, 'UTF-8' );
+			if ( '' !== $pwd && hash_equals( $pwd, $try ) ) {
+				// Merge with tokens already unlocked on this post so
+				// unlocking one password does not evict another.
+				$cookie_name = 'tobpress_pass_' . $post_id;
+				$tokens      = array();
+				if ( isset( $_COOKIE[ $cookie_name ] ) && is_string( $_COOKIE[ $cookie_name ] ) ) { // phpcs:ignore WordPress.Security.ValidatedSanitizedInput -- format-checked below.
+					foreach ( explode( ',', wp_unslash( $_COOKIE[ $cookie_name ] ) ) as $token ) { // phpcs:ignore WordPress.Security.ValidatedSanitizedInput
+						$token = trim( $token );
+						if ( preg_match( '/^[a-f0-9]{64}$/', $token ) ) {
+							$tokens[] = $token;
+						}
+					}
+				}
+				$new_token = tobpress_pass_token( $post_id, $pwd );
+				if ( ! in_array( $new_token, $tokens, true ) ) {
+					$tokens[] = $new_token;
+				}
+				if ( count( $tokens ) > 10 ) {
+					$tokens = array_slice( $tokens, -10 );
+				}
+				setcookie( $cookie_name, implode( ',', $tokens ), time() + 30 * DAY_IN_SECONDS, COOKIEPATH, COOKIE_DOMAIN, is_ssl(), true );
+				delete_transient( $fail_key );
 				wp_safe_redirect( $target );
 				exit;
 			}
 		}
 	}
+	set_transient( $fail_key, $fails + 1, 10 * MINUTE_IN_SECONDS );
 	wp_safe_redirect( add_query_arg( 'tb_pass_err', '1', $target ) );
 	exit;
 }

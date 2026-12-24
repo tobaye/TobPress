@@ -1,11 +1,11 @@
 # TobPress
 
-一套为个人博客而写的现代 WordPress 主题：混合（Hybrid）架构、设计令牌驱动、零 jQuery、深色模式、长文阅读体验优先。默认配色为清新蓝白（主色 `#2f7fe0`）。
+一套为个人博客而写的现代 WordPress 主题：混合（Hybrid）架构、设计令牌驱动、零 jQuery、深色模式、长文阅读体验优先。默认配色为清新蓝白（主色 `#1f6fd0`，对白字对比度 4.95:1，达 WCAG AA）。
 
-- 版本：1.1.0
+- 版本：1.2.1
 - 要求：WordPress 6.6+、PHP 8.0+（开发与实测环境为 WP 7.1 / PHP 8.3）
 - 许可证：GPL-2.0-or-later（见 `LICENSE`）
-- 更新：`Update URI: https://github.com/tobaye/TobPress`，自托管发布，不会被 WordPress.org 同名主题覆盖更新。
+- 更新：`Update URI: https://github.com/tobaye/TobPress`，自托管发布，不会被 WordPress.org 同名主题覆盖更新；主题内置 GitHub Release 更新检查（`inc/updater.php`，12 小时缓存），后台「外观 → 主题」会提示新版并可一键更新。
 
 ## 架构分工
 
@@ -32,8 +32,11 @@
 - [x] 相关文章（同分类，0–6 篇可调）
 - [x] 代码高亮 Prism（仅含代码的单篇页加载，明暗跟随变量）
 - [x] 正文图片灯箱（原生 `<dialog>`）
-- [x] 评论 Ajax 提交（失败回退原生）+ 表情面板；审核/反垃圾走 WP 核心
-- [x] 短代码子集：提示框四色、折叠面板、按钮、下载按钮、登录可见、回复可见
+- [x] 评论 Ajax 提交（失败不重交、防重复评论）+ 表情面板；审核/反垃圾走 WP 核心
+- [x] 短代码子集：提示框四色、折叠面板、按钮、下载按钮、登录可见、回复可见、密码可见
+- [x] 首页欢迎条、顶部公告条、移动端底部导航栏、文章页作者卡
+- [x] 分类彩色小图标（自动匹配 + 分类编辑页可覆盖图标/颜色）
+- [x] 文章级 SEO 描述字段；读者墙 / 随机文章 / 标签云小工具
 - [x] 内置 SEO:canonical / description / OG / BlogPosting JSON-LD，一键关闭，SEO 插件在场自动让行
 - [x] 设置导入导出（工具 → TobPress 设置，theme mods 的 JSON)
 - [x] 小工具：关于本站、热门文章、最新评论、站点数据（文章/字数/评论/运行天数）
@@ -50,14 +53,18 @@
 - 评论置顶、审核策略细化开关
 - 前台搜索 REST 实时结果（现已有 Ctrl/⌘+K 唤起的站内搜索面板）
 - 文章过时提醒、样式预设多套（夜间/纸感)、访客字体偏好
-- 首页独立 SEO 与文章级 SEO 字段
+- 首页独立 SEO 字段
 
 明确不做：Pjax/SPA 无刷新、自研评论系统（保留 WP 原生）、页眉页脚拖拽构建器、论坛、第三方登录、应用市场、主题内置发信。
 
+## 隐藏内容的保密边界
+
+登录可见 / 回复可见 / 密码可见三类短代码的内文与密码存在文章正文里。主题已在 REST API 响应、摘要、RSS 与 SEO 描述中剥除隐藏块，密码解锁带 nonce 与失败限流，回复可见靠服务端签发的 HMAC Cookie（不再信评论邮箱 Cookie）。但这仍是「防君子」级别：能读到数据库、备份文件或文章修订记录的人能看到原文与密码。真正的秘密不要放进隐藏短代码。
+
 ## 性能预算
 
-- 前台零 jQuery；主题 JS 单文件（约 11KB，未压缩口径），页脚加载。
-- `style.css` 约 28KB（未压缩），全部样式集中一份、无按页拆分（v1 取舍：页面类型少，单文件更利于缓存）。
+- 前台零 jQuery；主题 JS 单文件（约 28KB，未压缩口径，含无障碍与 i18n 文案），页脚加载。
+- `style.css` 约 48KB（未压缩），全部样式集中一份、无按页拆分（v1 取舍：页面类型少，单文件更利于缓存）。
 - Prism（JS 约 30KB + CSS 约 2KB）只在正文含 `<code>` 或语言类名的单篇页加载，其余页面零开销。
 - 未启用的功能不输出对应资源：关闭轮播不查置顶、相关文章数设 0 不查库、SEO 关了不输出任何标签。
 - 推测加载（Speculative Loading）用 WordPress 核心默认，主题不叠加自己的 prefetch/Pjax。
@@ -68,7 +75,7 @@
 
 升级：下载新版 zip 后台覆盖上传，或用 git 拉取新 tag 部署到主题目录。设置全部存在 theme mods 中，升级不丢；升级前建议先到「工具 → TobPress 设置」导出一份 JSON 备份。回滚：装回上一个版本的 zip 即可，数据库结构无任何主题私有表。
 
-本地开发自检：改完代码至少跑 `php -l` 逐个检查 PHP 文件、`python3 -m json.tool theme.json` 校验令牌文件、`node --check assets/js/tobpress.js` 校验脚本。
+本地开发自检：改完代码至少跑 `php -l` 逐个检查 PHP 文件、`python3 -m json.tool theme.json` 校验令牌文件、`node --check assets/js/tobpress.js` 校验脚本、`php tests/run.php` 跑单元测试；推送后 GitHub Actions CI 会自动复跑同一套。
 
 ## 子主题
 
@@ -88,12 +95,15 @@ tobpress/
 ├── header.php / footer.php / sidebar.php / searchform.php
 ├── index.php / single.php / page.php / archive.php / search.php / 404.php / comments.php
 ├── template-parts/      content-card.php, content-none.php
-├── page-templates/      links.php（友情链接）, archives.php（文章归档）
-├── inc/                 template-tags / customizer / widgets / seo / shortcodes / tools
+├── page-templates/      links.php（友情链接）, archives.php（文章归档）, shuoshuo.php（说说时间线）
+├── inc/                 template-tags / category-icons / customizer / widgets / seo / shortcodes / tools / stats / updater
 ├── assets/js/tobpress.js
 ├── assets/css/editor-style.css
 ├── assets/vendor/prism/ Prism 1.29.0 精简打包 + 变量化配色
-├── languages/           翻译文件目录（Text Domain: tobpress）
+├── languages/           tobpress.pot 翻译模板（Text Domain: tobpress）
+├── screenshot.png       主题预览图
+├── tests/run.php        单元测试（WP stub，php tests/run.php）
+├── .github/workflows/   CI（php -l / node --check / 单元测试）
 ├── README.md / CHANGELOG.md / LICENSE
 ```
 
