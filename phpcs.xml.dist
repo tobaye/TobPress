@@ -30,6 +30,7 @@
 		<exclude name="Squiz.ControlStructures.ControlSignature"/>
 		<exclude name="Generic.Files.OneObjectStructurePerFile"/>
 		<exclude name="Universal.Operators.DisallowStandalonePostIncrementDecrement"/>
+		<exclude name="Universal.Files.SeparateFunctionsFromOO"/>
 	</rule>
 	<rule ref="WordPress-Extra">
 		<exclude name="WordPress.PHP.YodaConditions"/>

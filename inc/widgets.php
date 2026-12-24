@@ -357,7 +357,7 @@ class TobPress_Random_Widget extends WP_Widget {
 		if ( false === $pool || ! is_array( $pool ) ) {
 			$pool = get_posts(
 				array(
-					'posts_per_page'      => -1,
+					'posts_per_page'      => -1, // phpcs:ignore WordPress.WP.PostsPerPage.posts_per_page_posts_per_page -- IDs only, cached hourly, shuffled in PHP.
 					'fields'              => 'ids',
 					'post_status'         => 'publish',
 					'ignore_sticky_posts' => true,

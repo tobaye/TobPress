@@ -291,7 +291,7 @@ function tobpress_commented_token( $post_id, $email, $expires = 0 ) {
  * without an expiry no longer verify; comment again to re-issue.)
  */
 function tobpress_commented_cookie_value( $post_id, $email, $expires ) {
-	return rtrim( strtr( base64_encode( $email ), '+/', '-_' ), '=' ) . '.' . (int) $expires . '.' . tobpress_commented_token( $post_id, $email, $expires );
+	return rtrim( strtr( base64_encode( $email ), '+/', '-_' ), '=' ) // phpcs:ignore WordPress.PHP.DiscouragedPHPFunctions.obfuscation_base64_encode -- transport encoding for the cookie, HMAC-verified, not obfuscation. . '.' . (int) $expires . '.' . tobpress_commented_token( $post_id, $email, $expires );
 }
 
 /**
@@ -307,7 +307,7 @@ function tobpress_verify_commented_cookie( $post_id, $value, $now = null ) {
 	if ( $expires <= ( null === $now ? time() : (int) $now ) ) {
 		return '';
 	}
-	$email = base64_decode( strtr( $parts[0], '-_', '+/' ), true );
+	$email = base64_decode( strtr( $parts[0], '-_', '+/' ), true ); // phpcs:ignore WordPress.PHP.DiscouragedPHPFunctions.obfuscation_base64_decode -- transport decoding, HMAC-verified below.
 	if ( false === $email ) {
 		return '';
 	}

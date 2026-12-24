@@ -122,11 +122,11 @@ function tobpress_update_source_target( $source, $remote_source, $slug ) {
  *
  * @param string $source        Unpacked source directory.
  * @param string $remote_source Upgrade working directory.
- * @param object $upgrader      Upgrader instance (unused).
+ * @param object $_upgrader     Upgrader instance (unused).
  * @param array  $hook_extra    Upgrade context.
  * @return string|WP_Error
  */
-function tobpress_update_source_selection( $source, $remote_source, $upgrader = null, $hook_extra = array() ) {
+function tobpress_update_source_selection( $source, $remote_source, $_upgrader = null, $hook_extra = array() ) {
 	if ( empty( $hook_extra['theme'] ) || get_template() !== $hook_extra['theme'] ) {
 		return $source;
 	}
