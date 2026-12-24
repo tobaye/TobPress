@@ -93,7 +93,7 @@ if ( '' !== $tobpress_notice_text ) :
 				'theme_location' => 'primary',
 				'container'      => false,
 				'menu_class'     => 'tb-nav-list',
-				'depth'          => 1,
+				'depth'          => 2,
 			)
 		);
 		?>
