@@ -362,7 +362,7 @@ class TobPress_Random_Widget extends WP_Widget {
 			do {
 				$batch = get_posts(
 					array(
-						'posts_per_page'      => 1000,
+						'posts_per_page'      => 100,
 						'paged'               => $paged,
 						'fields'              => 'ids',
 						'post_status'         => 'publish',
@@ -370,9 +370,10 @@ class TobPress_Random_Widget extends WP_Widget {
 						'no_found_rows'       => true,
 					)
 				);
-				$pool = array_merge( $pool, $batch );
+				$pool        = array_merge( $pool, $batch );
+				$batch_count = count( $batch );
 				$paged++;
-			} while ( 1000 === count( $batch ) );
+			} while ( 100 === $batch_count );
 			set_transient( 'tobpress_random_pool', $pool, HOUR_IN_SECONDS );
 		}
 		if ( ! $pool ) {

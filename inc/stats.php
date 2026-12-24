@@ -294,7 +294,6 @@ function tobpress_view_rate_limit_ok( $post_id ) {
  * post pages carrying a [data-tb-view] marker; counting server-side on
  * wp_head would fight full-page caches (stale or never counted).
  */
-// phpcs:disable WordPress.Security.NonceVerification.Recommended -- check_ajax_referer() is the first statement.
 function tobpress_ajax_view() {
 	check_ajax_referer( 'tobpress_like' );
 	$post_id = isset( $_POST['post_id'] ) ? (int) $_POST['post_id'] : 0;
@@ -307,7 +306,6 @@ function tobpress_ajax_view() {
 	$count = tobpress_increment_post_meta( $post_id, 'tobpress_views' );
 	wp_send_json_success( array( 'count' => $count, 'counted' => true ) );
 }
-// phpcs:enable WordPress.Security.NonceVerification.Recommended
 add_action( 'wp_ajax_tobpress_view', 'tobpress_ajax_view' );
 add_action( 'wp_ajax_nopriv_tobpress_view', 'tobpress_ajax_view' );
 
@@ -383,7 +381,6 @@ function tobpress_like_button( $post_id = 0 ) {
 /**
  * Ajax: register one like.
  */
-// phpcs:disable WordPress.Security.NonceVerification.Recommended -- check_ajax_referer() is the first statement.
 function tobpress_ajax_like() {
 	check_ajax_referer( 'tobpress_like' );
 	$post_id = isset( $_POST['post_id'] ) ? (int) $_POST['post_id'] : 0;
@@ -417,7 +414,6 @@ function tobpress_ajax_like() {
 		)
 	);
 }
-// phpcs:enable WordPress.Security.NonceVerification.Recommended
 add_action( 'wp_ajax_tobpress_like', 'tobpress_ajax_like' );
 add_action( 'wp_ajax_nopriv_tobpress_like', 'tobpress_ajax_like' );
 
@@ -624,7 +620,6 @@ function tobpress_comment_like_button( $comment_id ) {
 	echo '</button>';
 }
 
-// phpcs:disable WordPress.Security.NonceVerification.Recommended -- check_ajax_referer() is the first statement.
 function tobpress_ajax_comment_like() {
 	check_ajax_referer( 'tobpress_like', 'nonce' );
 	$comment_id = isset( $_POST['comment_id'] ) ? (int) $_POST['comment_id'] : 0;
@@ -644,6 +639,5 @@ function tobpress_ajax_comment_like() {
 	}
 	wp_send_json_success( array( 'count' => $count, 'liked' => true ) );
 }
-// phpcs:enable WordPress.Security.NonceVerification.Recommended
 add_action( 'wp_ajax_tobpress_comment_like', 'tobpress_ajax_comment_like' );
 add_action( 'wp_ajax_nopriv_tobpress_comment_like', 'tobpress_ajax_comment_like' );

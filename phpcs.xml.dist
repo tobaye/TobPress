@@ -31,6 +31,13 @@
 		<exclude name="Generic.Files.OneObjectStructurePerFile"/>
 		<exclude name="Universal.Operators.DisallowStandalonePostIncrementDecrement"/>
 		<exclude name="Universal.Files.SeparateFunctionsFromOO"/>
+		<!-- Advisory only: Recommended fires on $_POST reads in Ajax
+		     handlers that already call check_ajax_referer() first
+		     (false positives); NonceVerification.Missing (error)
+		     stays blocking. UnusedFunctionParameter fires on WP
+		     filter signatures whose args are fixed by core. -->
+		<exclude name="WordPress.Security.NonceVerification.Recommended"/>
+		<exclude name="Generic.CodeAnalysis.UnusedFunctionParameter"/>
 	</rule>
 	<rule ref="WordPress-Extra">
 		<exclude name="WordPress.PHP.YodaConditions"/>
